@@ -372,6 +372,95 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     group.add(pGroup);
   };
 
+  const brickMatrices: THREE.Matrix4[] = [];
+  const brickColors: THREE.Color[] = [];
+  const mortarMatCache = new Map<number, THREE.MeshStandardMaterial>();
+  const getMortarMat = (color: number): THREE.MeshStandardMaterial => {
+    let mat = mortarMatCache.get(color);
+    if (!mat) {
+      const dark = new THREE.Color(color).multiplyScalar(0.45);
+      mat = new THREE.MeshStandardMaterial({
+        color: dark,
+        roughness: 0.95,
+        metalness: 0.04,
+      });
+      mortarMatCache.set(color, mat);
+    }
+    return mat;
+  };
+
+  // Deterministic PRNG for hand-stacked 3D stone block variation
+  let brickSeed = 7719;
+  const nextBrickRand = (): number => {
+    brickSeed = (brickSeed * 1664525 + 1013904223) >>> 0;
+    return brickSeed / 4294967296;
+  };
+
+  const dummyObj = new THREE.Object3D();
+  const addWallStoneBlocks = (wall: WallBlock) => {
+    const alongX = wall.width >= wall.depth;
+    const span = alongX ? wall.width : wall.depth;
+    const thickness = alongX ? wall.depth : wall.width;
+    const margin = 0.06;
+    const usableSpan = span - margin * 2;
+    if (usableSpan < 0.45) return;
+
+    const rows = 7;
+    const rowH = wall.height / rows;
+    const gap = 0.055;
+    const baseColor = new THREE.Color(wall.color);
+
+    for (const side of [-1, 1] as const) {
+      for (let r = 0; r < rows; r++) {
+        const yCenter = (r + 0.5) * rowH;
+        const brickH = rowH - gap;
+        const startOffset = r % 2 === 1 ? 0.45 : 0;
+
+        let cursor = -usableSpan * 0.5;
+        let col = 0;
+        while (cursor < usableSpan * 0.5 - 0.08) {
+          const targetW =
+            col === 0 && startOffset > 0
+              ? startOffset + nextBrickRand() * 0.3
+              : 0.85 + nextBrickRand() * 0.55;
+          const remaining = usableSpan * 0.5 - cursor;
+          const rawW = remaining < 0.95 ? remaining : Math.min(targetW, remaining);
+          const brickW = rawW - gap;
+
+          if (brickW > 0.22) {
+            const centerAlong = cursor + rawW * 0.5;
+            const protrude = 0.045 + nextBrickRand() * 0.1; // 4.5–14.5 cm real 3D relief
+            const blockDepth = 0.18;
+            const faceOffset = side * (thickness * 0.5 + protrude - blockDepth * 0.5);
+
+            if (alongX) {
+              dummyObj.position.set(wall.x + centerAlong, yCenter, wall.z + faceOffset);
+              dummyObj.scale.set(brickW, brickH, blockDepth);
+            } else {
+              dummyObj.position.set(wall.x + faceOffset, yCenter, wall.z + centerAlong);
+              dummyObj.scale.set(blockDepth, brickH, brickW);
+            }
+
+            // Subtle hand-stacked stone tilt so adjacent blocks catch light at different angles
+            dummyObj.rotation.set(
+              (nextBrickRand() - 0.5) * 0.045,
+              (nextBrickRand() - 0.5) * 0.045,
+              (nextBrickRand() - 0.5) * 0.045,
+            );
+            dummyObj.updateMatrix();
+            brickMatrices.push(dummyObj.matrix.clone());
+
+            const shade = 0.86 + nextBrickRand() * 0.26;
+            brickColors.push(baseColor.clone().multiplyScalar(shade));
+          }
+
+          cursor += rawW;
+          col++;
+        }
+      }
+    }
+  };
+
   for (const wall of walls) {
     const isTallPillar =
       wall.height >= 4.0 &&
@@ -381,6 +470,17 @@ export function buildLanternholdLevel(): LanternholdLevelData {
 
     if (isTallPillar) {
       addSculptedPillar(wall);
+    } else if (wall.height >= 4.0) {
+      // Dark recessed mortar backing core + real 3D protruding stone blocks
+      const coreMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(wall.width, wall.height, wall.depth),
+        getMortarMat(wall.color),
+      );
+      coreMesh.position.set(wall.x, wall.height * 0.5, wall.z);
+      coreMesh.receiveShadow = true;
+      coreMesh.castShadow = true;
+      group.add(coreMesh);
+      addWallStoneBlocks(wall);
     } else {
       const useStoneTex = wall.height >= 2.0;
       const geo = useStoneTex
@@ -393,6 +493,33 @@ export function buildLanternholdLevel(): LanternholdLevelData {
       group.add(mesh);
     }
     colliders.push(makeBoxFromCenter(wall.x, wall.z, wall.width, wall.depth, undefined, wall.height));
+  }
+
+  // Render all 3D protruding stone blocks in ONE draw call via InstancedMesh
+  if (brickMatrices.length > 0) {
+    const stoneBlockGeo = new THREE.BoxGeometry(1, 1, 1);
+    const stoneBlockMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.85,
+      metalness: 0.06,
+      flatShading: true,
+    });
+    const instancedStones = new THREE.InstancedMesh(
+      stoneBlockGeo,
+      stoneBlockMat,
+      brickMatrices.length,
+    );
+    for (let i = 0; i < brickMatrices.length; i++) {
+      instancedStones.setMatrixAt(i, brickMatrices[i]);
+      instancedStones.setColorAt(i, brickColors[i]);
+    }
+    instancedStones.instanceMatrix.needsUpdate = true;
+    if (instancedStones.instanceColor) {
+      instancedStones.instanceColor.needsUpdate = true;
+    }
+    instancedStones.castShadow = true;
+    instancedStones.receiveShadow = true;
+    group.add(instancedStones);
   }
 
   // === DOORS ===
@@ -462,7 +589,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const blueSocketMat = new THREE.MeshStandardMaterial({
     color: 0x4cc9f0,
     emissive: 0x1d8cf0,
-    emissiveIntensity: 0.85,
+    emissiveIntensity: 0.65,
     flatShading: true,
   });
   const blueSocket = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), blueSocketMat);
@@ -472,7 +599,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const amberSocketMat = new THREE.MeshStandardMaterial({
     color: 0xffb703,
     emissive: 0xe67e00,
-    emissiveIntensity: 0.85,
+    emissiveIntensity: 0.65,
     flatShading: true,
   });
   const amberSocket = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.48, 0.48), amberSocketMat);
@@ -486,7 +613,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     new THREE.MeshStandardMaterial({
       color: 0x4fc3f7,
       emissive: 0x1982c4,
-      emissiveIntensity: 1.5,
+      emissiveIntensity: 0.9,
       flatShading: true,
     }),
   );
@@ -498,7 +625,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     new THREE.MeshStandardMaterial({
       color: 0xffb703,
       emissive: 0xd97706,
-      emissiveIntensity: 1.5,
+      emissiveIntensity: 0.9,
       flatShading: true,
     }),
   );
@@ -637,9 +764,9 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     metalness: 0.6,
   });
   const flameMat = new THREE.MeshStandardMaterial({
-    color: 0xfff3b0,
+    color: 0xffe494,
     emissive: 0xff9f1c,
-    emissiveIntensity: 2.6,
+    emissiveIntensity: 1.4,
     flatShading: true,
   });
   const addWallTorch = (x: number, z: number, offsetX: number, offsetZ: number) => {
@@ -759,9 +886,9 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const lanternCore = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.56, 0),
     new THREE.MeshStandardMaterial({
-      color: 0xfff5c0,
-      emissive: 0xffb336,
-      emissiveIntensity: 2.4,
+      color: 0xffe38f,
+      emissive: 0xffa62b,
+      emissiveIntensity: 1.3,
       flatShading: true,
     }),
   );
@@ -799,15 +926,15 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     }
     group.add(l);
   };
-  addLight(0xffbe55, 68, 26, 0, 3.05, 0, true); // Hero Hub lantern casting dramatic soft shadows
-  addLight(0xff9f38, 12, 10, -6.5, 2.8, -7.2); // Warm Hub NW torch pool
-  addLight(0xff9f38, 12, 10, 6.5, 2.8, -7.2); // Warm Hub NE torch pool
-  addLight(0xffe0a3, 22, 15, -11.5, 3.2, 0); // Entrance hall
-  addLight(0x4fc3f7, 48, 24, -10, 3.3, 20); // Cistern
-  addLight(0xff8c42, 48, 24, 10, 3.3, 20); // Forge
-  addLight(0xffe0a3, 18, 13, 0, 3.1, 20); // Wing connector
-  addLight(0xc792ff, 56, 24, 0, 3.4, -19.5, true); // Vault with soft shadows
-  addLight(0xa8ffcf, 44, 20, -18.5, 4.0, 0); // Outdoor victory courtyard
+  addLight(0xffb84d, 44, 25, 0, 3.05, 0, true); // Hero Hub lantern — warm golden glow with soft shadows
+  addLight(0xff9f38, 10, 10, -6.5, 2.8, -7.2); // Warm Hub NW torch pool
+  addLight(0xff9f38, 10, 10, 6.5, 2.8, -7.2); // Warm Hub NE torch pool
+  addLight(0xffe0a3, 18, 15, -11.5, 3.2, 0); // Entrance hall
+  addLight(0x4fc3f7, 38, 24, -10, 3.3, 20); // Cistern
+  addLight(0xff8c42, 38, 24, 10, 3.3, 20); // Forge
+  addLight(0xffe0a3, 15, 13, 0, 3.1, 20); // Wing connector
+  addLight(0xc792ff, 44, 24, 0, 3.4, -19.5, true); // Vault with soft shadows
+  addLight(0xa8ffcf, 36, 20, -18.5, 4.0, 0); // Outdoor victory courtyard
 
   // === BAKED 2D A* NAVGRID (doors excluded so enemies patrol inside rooms cleanly) ===
   const staticWallsOnly = colliders.filter((c) => !c.id?.startsWith('door-'));

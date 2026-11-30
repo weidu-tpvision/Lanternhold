@@ -100,11 +100,11 @@ export class DoorGate {
       const glowMat = new THREE.MeshStandardMaterial({
         color: params.accentColor,
         emissive: params.accentColor,
-        emissiveIntensity: 1.65,
-        roughness: 0.2,
+        emissiveIntensity: 0.78,
+        roughness: 0.3,
       });
-      // Glowing rune outline inside the doorway frame
-      const trimT = 0.11;
+      // Subtle crisp glowing rune outline inside the doorway frame
+      const trimT = 0.07;
       const trimDepth = thick + 0.04;
       const sideTrimGeo = isEastWest
         ? new THREE.BoxGeometry(trimT, this.height - 0.1, trimDepth)

@@ -64,7 +64,7 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.04;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x212638);
@@ -85,9 +85,9 @@ export class Game {
     this.composer.addPass(new RenderPass(this.scene, this.player.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.42, // bloom strength
-      0.55, // bloom radius
-      0.92, // HDR threshold so only bright emissives glow
+      0.22, // subtle bloom strength so lanterns & doors stay rich instead of washed out
+      0.42, // bloom radius
+      1.08, // higher HDR threshold so only strong emissives get a soft halo
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -212,8 +212,8 @@ export class Game {
     this.level.doors.cisternEntry.setOpen(true, true);
     this.level.doors.forgeEntry.setOpen(true, true);
     this.level.doors.vault.setOpen(true, true);
-    this.level.vaultSockets.blueMat.emissiveIntensity = 2.4;
-    this.level.vaultSockets.amberMat.emissiveIntensity = 2.4;
+    this.level.vaultSockets.blueMat.emissiveIntensity = 1.4;
+    this.level.vaultSockets.amberMat.emissiveIntensity = 1.4;
 
     // Spawn only the Vault encounter (pre-vault cleared, escape inactive until Mara freed)
     for (const spec of this.level.enemySpecs) {
@@ -473,9 +473,9 @@ export class Game {
       if (res.activated) {
         this.sound.playSealActivate();
         if (sealId === 'blue') {
-          this.level.vaultSockets.blueMat.emissiveIntensity = 2.4;
+          this.level.vaultSockets.blueMat.emissiveIntensity = 1.4;
         } else {
-          this.level.vaultSockets.amberMat.emissiveIntensity = 2.4;
+          this.level.vaultSockets.amberMat.emissiveIntensity = 1.4;
         }
         if (res.events.vaultOpened) {
           this.level.doors.vault.setOpen(true);
