@@ -670,7 +670,8 @@ export class Game {
   }
 
   private stepSimulation(dt: number, input: MovementInput): void {
-    const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings);
+    const solidEnemies = this.enemies.filter((enemy) => enemy.isAlive);
+    const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings, solidEnemies);
     if (weaponRes.fired) {
       this.resolvePlayerShot();
     }

@@ -46,3 +46,30 @@ describe('2D XZ circle-vs-AABB sliding collision', () => {
     expect(result.x).toBeCloseTo(4.0, 4);
   });
 });
+
+describe('Moving against solid bodies', () => {
+  const monster = { x: 0, z: 0, radius: 0.5 };
+  const playerRadius = 0.42;
+  const clearance = monster.radius + playerRadius;
+
+  it('stops a direct sprint at the monster even with a long movement step', () => {
+    const result = moveWithSlide(-2, 0, 4, 0, playerRadius, [], [monster]);
+    expect(result.x).toBeCloseTo(-clearance, 5);
+    expect(result.z).toBe(0);
+  });
+
+  it('slides past the side of a monster when there is room', () => {
+    const result = moveWithSlide(-2, 0.65, 4, 0, playerRadius, [], [monster]);
+    expect(result.x).toBeGreaterThan(1.5);
+    expect(result.z).toBeGreaterThan(0.65);
+  });
+
+  it('cannot squeeze between a monster and a wall when the gap is too narrow', () => {
+    const wall = makeBoxFromCenter(2.5, 0, 1, 10);
+    const body = { ...monster, x: 0.7 };
+    const result = moveWithSlide(wall.minX - playerRadius, 1, 0, -2, playerRadius, [wall], [body]);
+    expect(result.x).toBeLessThanOrEqual(wall.minX - playerRadius + 1e-6);
+    expect(result.z).toBeGreaterThan(0);
+    expect(Math.hypot(result.x - body.x, result.z - body.z)).toBeGreaterThanOrEqual(clearance - 1e-6);
+  });
+});

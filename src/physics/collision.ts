@@ -1,5 +1,5 @@
 /**
- * Pure 2D XZ circle-vs-AABB sliding collision solver for flat-floor levels.
+ * Pure 2D XZ sliding collision for flat-floor levels.
  * Engine-agnostic and deterministic.
  */
 
@@ -19,6 +19,41 @@ export interface BoxCollider2D {
 export interface Vec2XZ {
   x: number;
   z: number;
+}
+
+export interface CircleCollider2D extends Vec2XZ {
+  radius: number;
+}
+
+function resolveCircleVsBodies(
+  position: Vec2XZ,
+  previous: Vec2XZ,
+  radius: number,
+  bodies: readonly CircleCollider2D[],
+): Vec2XZ | null {
+  let { x, z } = position;
+  for (const body of bodies) {
+    let nx = x - body.x;
+    let nz = z - body.z;
+    let distance = Math.hypot(nx, nz);
+    const clearance = radius + body.radius;
+    if (distance >= clearance - 1e-6) continue;
+
+    if (distance < 1e-8) {
+      // If the centers coincide, keep the moving actor on its original side.
+      nx = previous.x - body.x;
+      nz = previous.z - body.z;
+      distance = Math.hypot(nx, nz);
+      if (distance < 1e-8) {
+        nx = 1;
+        distance = 1;
+      }
+    }
+
+    x = body.x + (nx / distance) * clearance;
+    z = body.z + (nz / distance) * clearance;
+  }
+  return x === position.x && z === position.z ? null : { x, z };
 }
 
 export function makeBoxFromCenter(
@@ -111,7 +146,7 @@ export function resolveCircleVsAABBs(
 
 /**
  * Move a circle by (dx, dz) with automatic substepping so fast movement
- * cannot tunnel through thin walls, and smooth sliding along corners.
+ * cannot tunnel through walls or bodies, and smooth sliding along corners.
  */
 export function moveWithSlide(
   x: number,
@@ -120,6 +155,7 @@ export function moveWithSlide(
   dz: number,
   radius: number,
   colliders: readonly BoxCollider2D[],
+  bodies: readonly CircleCollider2D[] = [],
 ): Vec2XZ {
   const dist = Math.hypot(dx, dz);
   const maxStep = Math.max(radius * 0.45, 0.05);
@@ -127,14 +163,20 @@ export function moveWithSlide(
   const stepX = dx / steps;
   const stepZ = dz / steps;
 
-  let curX = x;
-  let curZ = z;
+  let position = { x, z };
 
   for (let s = 0; s < steps; s++) {
-    const resolved = resolveCircleVsAABBs(curX + stepX, curZ + stepZ, radius, colliders);
-    curX = resolved.x;
-    curZ = resolved.z;
+    let next = resolveCircleVsAABBs(position.x + stepX, position.z + stepZ, radius, colliders);
+    // Alternate corrections so being squeezed next to a wall cannot push an actor through it.
+    for (let attempt = 0; attempt <= 4; attempt++) {
+      const separated = resolveCircleVsBodies(next, position, radius, bodies);
+      if (!separated) {
+        position = next;
+        break;
+      }
+      if (attempt < 4) next = resolveCircleVsAABBs(separated.x, separated.z, radius, colliders);
+    }
   }
 
-  return { x: curX, z: curZ };
+  return position;
 }

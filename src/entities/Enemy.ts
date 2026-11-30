@@ -72,7 +72,7 @@ export abstract class Enemy {
   protected readonly baseBodyColor: number;
   protected readonly baseAccentEmissive: number;
 
-  protected readonly collisionRadius: number;
+  public readonly radius: number;
   protected readonly hurtboxRadius: number;
   protected readonly hurtboxHeight: number;
   protected readonly zone?: EnemyZoneBounds;
@@ -112,7 +112,7 @@ export abstract class Enemy {
     this.health = params.maxHealth;
     this.maxHealth = params.maxHealth;
     this.stars = params.stars;
-    this.collisionRadius = params.collisionRadius;
+    this.radius = params.collisionRadius;
     this.hurtboxRadius = params.hurtboxRadius;
     this.hurtboxHeight = params.hurtboxHeight;
     this.zone = params.zone;
@@ -292,16 +292,16 @@ export abstract class Enemy {
       this.z,
       nx,
       nz,
-      this.collisionRadius,
+      this.radius,
       ctx.colliders,
+      ctx.playerAlive ? [{ x: ctx.playerX, z: ctx.playerZ, radius: PLAYER.radius }] : [],
     );
 
-    if (this.zone) {
-      this.x = Math.max(this.zone.minX, Math.min(this.zone.maxX, moved.x));
-      this.z = Math.max(this.zone.minZ, Math.min(this.zone.maxZ, moved.z));
-    } else {
-      this.x = moved.x;
-      this.z = moved.z;
+    const x = this.zone ? Math.max(this.zone.minX, Math.min(this.zone.maxX, moved.x)) : moved.x;
+    const z = this.zone ? Math.max(this.zone.minZ, Math.min(this.zone.maxZ, moved.z)) : moved.z;
+    if (!ctx.playerAlive || Math.hypot(x - ctx.playerX, z - ctx.playerZ) >= this.radius + PLAYER.radius - 1e-6) {
+      this.x = x;
+      this.z = z;
     }
 
     this.faceToward(nextPt.x, nextPt.z, ctx.dt);
@@ -660,13 +660,13 @@ export class VaultGuardian extends Prowler {
         ctx.playerAlive &&
         this.isInsideZone(target.x, target.z) &&
         hasLineOfSight2D(this.x, this.z, target.x, target.z, ctx.colliders) &&
-        this.charge.begin(this, target, this.collisionRadius, this.arena, ctx.colliders)
+        this.charge.begin(this, target, this.radius, this.arena, ctx.colliders)
       ) {
         this.state = 'chase';
         this.lastKnownPlayerPos = target;
         this.investigateTimer = ENEMY_COMMON.investigateTimeoutSeconds;
         this.yaw = this.charge.yaw;
-        this.lane.scale.set(2 * (this.collisionRadius + PLAYER.radius), 1, this.charge.distance);
+        this.lane.scale.set(2 * (this.radius + PLAYER.radius), 1, this.charge.distance);
         this.lane.visible = true;
         this.lane.material.opacity = 0.28;
         this.visualRoot.position.y = 0;
@@ -677,7 +677,7 @@ export class VaultGuardian extends Prowler {
       return;
     }
 
-    const event = this.charge.step(ctx.dt, ctx.playerAlive ? target : null, this.collisionRadius);
+    const event = this.charge.step(ctx.dt, ctx.playerAlive ? target : null, this.radius);
     this.x = this.charge.position.x;
     this.z = this.charge.position.z;
     this.lane.visible = this.charge.phase === 'windup';
@@ -718,7 +718,7 @@ export class VaultGuardian extends Prowler {
     } else if (event === 'launch') {
       ctx.onGuardianCharge(event, this.x, this.z);
     } else if (event === 'crash') {
-      const impactOffset = this.collisionRadius - 0.13;
+      const impactOffset = this.radius - 0.13;
       ctx.onGuardianCharge(
         event,
         this.x + Math.sin(this.yaw) * impactOffset,

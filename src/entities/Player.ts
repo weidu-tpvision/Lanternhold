@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PLAYER } from '../config/balance';
 import type { UserSettings } from '../game/Settings';
 import { WeaponHeat, type WeaponStepResult } from '../game/WeaponHeat';
-import { moveWithSlide, type BoxCollider2D } from '../physics/collision';
+import { moveWithSlide, type BoxCollider2D, type CircleCollider2D } from '../physics/collision';
 import { raycastWorld, type Vec3 } from '../physics/raycast';
 
 const COOL_CRYSTAL_COLOR = new THREE.Color(0xffba49);
@@ -319,6 +319,7 @@ export class Player {
     input: MovementInput,
     colliders: readonly BoxCollider2D[],
     settings: UserSettings,
+    enemies: readonly CircleCollider2D[] = [],
   ): WeaponStepResult {
     const weaponRes = this.weapon.step(dt, input.firing);
     if (weaponRes.fired) {
@@ -394,6 +395,7 @@ export class Player {
       this.vz * dt,
       PLAYER.radius,
       colliders,
+      enemies,
     );
     this.x = next.x;
     this.z = next.z;
