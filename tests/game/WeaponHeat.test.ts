@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { RIFLE } from '../config/balance';
-import { WeaponHeat } from './WeaponHeat';
+import { RIFLE } from '../../src/config/balance';
+import { WeaponHeat } from '../../src/game/WeaponHeat';
 
 describe('Lantern Rifle WeaponHeat', () => {
   it('fires 7 shots before overheating (shot reaching cap still fires)', () => {

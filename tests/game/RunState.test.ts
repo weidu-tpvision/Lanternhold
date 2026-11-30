@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RunState } from './RunState';
+import { RunState } from '../../src/game/RunState';
 
 function createStandardRun(): RunState {
   return new RunState({

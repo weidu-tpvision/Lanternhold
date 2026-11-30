@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeBoxFromCenter, moveWithSlide, type BoxCollider2D } from './collision';
+import { makeBoxFromCenter, moveWithSlide, type BoxCollider2D } from '../../src/physics/collision';
 
 describe('2D XZ circle-vs-AABB sliding collision', () => {
   it('stops cleanly against a solid wall without clipping', () => {

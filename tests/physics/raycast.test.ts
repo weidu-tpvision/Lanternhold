@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { makeBoxFromCenter } from './collision';
+import { makeBoxFromCenter } from '../../src/physics/collision';
 import {
   hasLineOfSight2D,
   rayVsCylinderY,
   raycastWorld,
   sweepSegmentVsCircle2D,
   sweepSegmentVsWalls2D,
-} from './raycast';
+} from '../../src/physics/raycast';
 
 describe('Raycast and swept projectile checks', () => {
   it('stops hitscan rays at the nearest wall before hitting an enemy behind cover', () => {

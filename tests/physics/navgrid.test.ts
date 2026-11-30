@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { makeBoxFromCenter } from './collision';
-import { NavGrid } from './navgrid';
+import { makeBoxFromCenter } from '../../src/physics/collision';
+import { NavGrid } from '../../src/physics/navgrid';
 
 describe('2D A* NavGrid', () => {
   it('routes cleanly around a blocking pillar in the middle of a room', () => {

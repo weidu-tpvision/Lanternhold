@@ -14,10 +14,70 @@ import { NavGrid } from '../physics/navgrid';
 import {
   createContactShadowTexture,
   createEdgeAOTexture,
-  createFlagstoneTextures,
   createStoneBrickTextures,
   createWoodTextures,
 } from './ProceduralTextures';
+
+/**
+ * Builds a hand-hewn, irregular low-poly dungeon stone block (~1x1x1 centered at origin).
+ * Uses a slightly sculpted polygonal silhouette + deep low-poly chamfer + organic vertex
+ * perturbation so stones read as carved quarry rock rather than perfect cubes or bricks.
+ */
+function createDungeonStoneVariant(variantSeed: number): THREE.BufferGeometry {
+  let s = (variantSeed * 2654435761) >>> 0;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  // Slightly irregular 8-point chiseled stone contour (not a perfect rectangle)
+  const hw = 0.4;
+  const hh = 0.4;
+  const j = () => (rand() - 0.5) * 0.06;
+  const pts: [number, number][] = [
+    [-hw + j(), -hh + j()],
+    [0 + j(), -hh - 0.015 + j() * 0.5],
+    [hw + j(), -hh + j()],
+    [hw + 0.015 + j() * 0.5, 0 + j()],
+    [hw + j(), hh + j()],
+    [0 + j(), hh + 0.015 + j() * 0.5],
+    [-hw + j(), hh + j()],
+    [-hw - 0.015 + j() * 0.5, 0 + j()],
+  ];
+
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    shape.lineTo(pts[i][0], pts[i][1]);
+  }
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.68,
+    bevelEnabled: true,
+    bevelThickness: 0.16,
+    bevelSize: 0.095,
+    bevelSegments: 1,
+    curveSegments: 1,
+  });
+  geo.center();
+
+  // Subtly tilt & chisel front/back vertices so flat faces catch light like hand-cut rock
+  const pos = geo.attributes.position;
+  const tiltX = (rand() - 0.5) * 0.14;
+  const tiltY = (rand() - 0.5) * 0.14;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    let z = pos.getZ(i);
+    if (z > 0.15) {
+      z += x * tiltX + y * tiltY;
+      pos.setZ(i, z);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
 
 /**
  * Scales BoxGeometry UVs proportionally to world dimensions so brick textures
@@ -114,34 +174,26 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const colliders: BoxCollider2D[] = [];
 
   const WALL_H = 4.6;
-  const HUB_STONE = 0x7a859e;
-  const DARK_STONE = 0x5c6478;
-  const PILLAR_STONE = 0x8691ab;
-  const CISTERN_WALL = 0x568fb0;
-  const FORGE_WALL = 0xa86c52;
-  const VAULT_WALL = 0x70638f;
-  const SERVICE_WALL = 0x877b66;
+  const HUB_STONE = 0x7b8dab;
+  const DARK_STONE = 0x5c6882;
+  const PILLAR_STONE = 0x7687a6;
+  const CISTERN_WALL = 0x5891b8;
+  const FORGE_WALL = 0xa86f58;
+  const VAULT_WALL = 0x726799;
+  const SERVICE_WALL = 0x857d6e;
 
   const stoneTex = createStoneBrickTextures(101);
-  const floorTex = createFlagstoneTextures(202);
-  floorTex.map.repeat.set(14, 16);
-  floorTex.normalMap.repeat.set(14, 16);
-  floorTex.roughnessMap.repeat.set(14, 16);
   const woodTex = createWoodTextures(303);
   const contactShadowTex = createContactShadowTexture();
   const edgeAOTex = createEdgeAOTexture();
 
-  // Floor covering full fortress + outdoor courtyard
+  // Clean matte storybook slate floor (matches demo.jpg without harsh dark tile grid)
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(52, 62),
     new THREE.MeshStandardMaterial({
-      color: 0x7e889e,
-      map: floorTex.map,
-      normalMap: floorTex.normalMap,
-      normalScale: new THREE.Vector2(1.0, 1.0),
-      roughnessMap: floorTex.roughnessMap,
-      roughness: 0.9,
-      metalness: 0.08,
+      color: 0x7c879e,
+      roughness: 0.92,
+      metalness: 0.04,
     }),
   );
   floor.rotation.x = -Math.PI / 2;
@@ -159,15 +211,15 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   courtyard.receiveShadow = true;
   group.add(courtyard);
 
-  // Subtle raised accent flagstones for depth & speed sense
+  // Subtle scattered raised flagstones matching demo.jpg
   const tileMat = new THREE.MeshStandardMaterial({
-    color: 0x626c82,
-    roughness: 0.85,
+    color: 0x6f7b94,
+    roughness: 0.88,
   });
-  const tileGeo = new THREE.BoxGeometry(1.5, 0.035, 1.5);
-  for (let gx = -16; gx <= 16; gx += 3) {
-    for (let gz = -24; gz <= 24; gz += 3) {
-      if ((Math.abs(gx) + Math.abs(gz)) % 6 === 0) {
+  const tileGeo = new THREE.BoxGeometry(1.45, 0.035, 1.45);
+  for (let gx = -15; gx <= 15; gx += 3.5) {
+    for (let gz = -24; gz <= 24; gz += 3.5) {
+      if ((Math.round(Math.abs(gx)) + Math.round(Math.abs(gz))) % 7 === 0) {
         const tile = new THREE.Mesh(tileGeo, tileMat);
         tile.position.set(gx, 0.015, gz);
         tile.receiveShadow = true;
@@ -303,12 +355,12 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     depthWrite: false,
   });
 
-  // Helper to build a sculpted storybook stone pillar (plinth base + shaft + stepped capital + contact AO)
+  // Helper to build an octagonal stacked-drum storybook stone column (matches demo.jpg)
   const addSculptedPillar = (wall: WallBlock) => {
     const pGroup = new THREE.Group();
     pGroup.position.set(wall.x, 0, wall.z);
 
-    // Soft darkened AO ring where the pillar meets the flagstone floor
+    // Soft darkened AO ring where the column meets the floor
     const baseAO = new THREE.Mesh(
       new THREE.PlaneGeometry(wall.width * 2.1, wall.depth * 2.1),
       contactShadowMat,
@@ -317,79 +369,84 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     baseAO.position.y = 0.022;
     pGroup.add(baseAO);
 
-    const trimMat = getMat(wall.color, false);
-    const shaftMat = getMat(wall.color, true);
-    const baseW = wall.width;
-    const baseD = wall.depth;
+    const baseColor = new THREE.Color(wall.color);
+    const makeColumnMat = (shade: number) =>
+      new THREE.MeshStandardMaterial({
+        color: baseColor.clone().multiplyScalar(shade),
+        roughness: 0.84,
+        metalness: 0.06,
+        flatShading: true,
+      });
 
-    // Stepped stone plinth base
-    const plinthLower = new THREE.Mesh(
-      new THREE.BoxGeometry(baseW * 1.12, 0.34, baseD * 1.12),
-      trimMat,
-    );
-    plinthLower.position.y = 0.17;
-    plinthLower.castShadow = true;
-    plinthLower.receiveShadow = true;
-    pGroup.add(plinthLower);
+    const trimMat = makeColumnMat(0.95);
+    const drumLightMat = makeColumnMat(1.03);
+    const drumDarkMat = makeColumnMat(0.93);
+    const jointMat = makeColumnMat(0.68);
+    const r = wall.width * 0.5;
+    const octRot = Math.PI / 8; // Align flat octagonal faces cleanly with room axes
 
-    const plinthUpper = new THREE.Mesh(
-      new THREE.BoxGeometry(baseW * 0.98, 0.24, baseD * 0.98),
-      trimMat,
-    );
-    plinthUpper.position.y = 0.46;
-    plinthUpper.castShadow = true;
-    plinthUpper.receiveShadow = true;
-    pGroup.add(plinthUpper);
+    const addOctPart = (
+      rTop: number,
+      rBot: number,
+      h: number,
+      yCenter: number,
+      mat: THREE.Material,
+    ) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, h, 8), mat);
+      m.position.y = yCenter;
+      m.rotation.y = octRot;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      pGroup.add(m);
+    };
 
-    // Main stone shaft (slightly inset for classic architectural profile)
-    const shaftH = wall.height - 1.18;
-    const shaft = new THREE.Mesh(
-      makeTiledBoxGeometry(baseW * 0.8, shaftH, baseD * 0.8, 2.2, 2.2),
-      shaftMat,
-    );
-    shaft.position.y = 0.58 + shaftH * 0.5;
-    shaft.castShadow = true;
-    shaft.receiveShadow = true;
-    pGroup.add(shaft);
+    // Stepped octagonal plinth base + chamfered collar
+    addOctPart(r * 1.18, r * 1.24, 0.34, 0.17, trimMat);
+    addOctPart(r * 0.96, r * 1.12, 0.24, 0.46, drumDarkMat);
 
-    // Stepped stone capital at top
-    const capLower = new THREE.Mesh(
-      new THREE.BoxGeometry(baseW * 0.98, 0.24, baseD * 0.98),
-      trimMat,
-    );
-    capLower.position.y = wall.height - 0.48;
-    capLower.castShadow = true;
-    pGroup.add(capLower);
+    // 5 stacked octagonal stone drums with crisp recessed horizontal joints
+    const shaftBottom = 0.58;
+    const shaftTop = wall.height - 0.62;
+    const shaftH = shaftTop - shaftBottom;
+    const drums = 5;
+    const drumStep = shaftH / drums;
+    for (let i = 0; i < drums; i++) {
+      const yBot = shaftBottom + i * drumStep;
+      const drumH = drumStep - 0.04;
+      const mat = i % 2 === 0 ? drumLightMat : drumDarkMat;
+      // Subtle chamfered stone drum
+      addOctPart(r * 0.86, r * 0.89, drumH, yBot + drumH * 0.5 + 0.02, mat);
+      if (i < drums - 1) {
+        addOctPart(r * 0.81, r * 0.81, 0.05, yBot + drumStep, jointMat);
+      }
+    }
 
-    const capUpper = new THREE.Mesh(
-      new THREE.BoxGeometry(baseW * 1.16, 0.36, baseD * 1.16),
-      trimMat,
-    );
-    capUpper.position.y = wall.height - 0.18;
-    capUpper.castShadow = true;
-    pGroup.add(capUpper);
+    // Flared octagonal capital + thick top abacus slab meeting the wooden rafters
+    addOctPart(r * 1.12, r * 0.92, 0.26, wall.height - 0.49, drumDarkMat);
+    addOctPart(r * 1.24, r * 1.18, 0.36, wall.height - 0.18, trimMat);
 
     group.add(pGroup);
   };
 
-  const brickMatrices: THREE.Matrix4[] = [];
-  const brickColors: THREE.Color[] = [];
+  const VARIANT_COUNT = 4;
+  const variantMatrices: THREE.Matrix4[][] = Array.from({ length: VARIANT_COUNT }, () => []);
+  const variantColors: THREE.Color[][] = Array.from({ length: VARIANT_COUNT }, () => []);
   const mortarMatCache = new Map<number, THREE.MeshStandardMaterial>();
   const getMortarMat = (color: number): THREE.MeshStandardMaterial => {
     let mat = mortarMatCache.get(color);
     if (!mat) {
-      const dark = new THREE.Color(color).multiplyScalar(0.45);
+      const dark = new THREE.Color(color).multiplyScalar(0.42);
       mat = new THREE.MeshStandardMaterial({
         color: dark,
-        roughness: 0.95,
-        metalness: 0.04,
+        roughness: 0.96,
+        metalness: 0.02,
       });
       mortarMatCache.set(color, mat);
     }
     return mat;
   };
 
-  // Deterministic PRNG for hand-stacked 3D stone block variation
+  // Deterministic PRNG for organic hand-cut dungeon stone masonry
   let brickSeed = 7719;
   const nextBrickRand = (): number => {
     brickSeed = (brickSeed * 1664525 + 1013904223) >>> 0;
@@ -401,57 +458,90 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     const alongX = wall.width >= wall.depth;
     const span = alongX ? wall.width : wall.depth;
     const thickness = alongX ? wall.depth : wall.width;
-    const margin = 0.06;
+    const margin = 0.04;
     const usableSpan = span - margin * 2;
     if (usableSpan < 0.45) return;
 
-    const rows = 7;
+    // 5 chunky dungeon stone courses with deep stepped protrusion and split double-stones
+    const rows = 5;
     const rowH = wall.height / rows;
-    const gap = 0.055;
+    const gap = 0.02;
     const baseColor = new THREE.Color(wall.color);
+    const baseRotY = alongX ? 0 : Math.PI / 2;
+
+    const pushStone = (
+      side: -1 | 1,
+      centerAlong: number,
+      yCenter: number,
+      stoneW: number,
+      stoneH: number,
+    ) => {
+      // Bold chunky depth protrusion (5–18 cm) so stones cast real shadows onto neighbors
+      const protrude = 0.05 + nextBrickRand() * 0.13;
+      const blockDepth = 0.34;
+      const faceOffset = side * (thickness * 0.5 + protrude - blockDepth * 0.5);
+
+      if (alongX) {
+        dummyObj.position.set(wall.x + centerAlong, yCenter, wall.z + faceOffset);
+      } else {
+        dummyObj.position.set(wall.x + faceOffset, yCenter, wall.z + centerAlong);
+      }
+
+      dummyObj.scale.set(stoneW, stoneH, blockDepth);
+      // Organic hand-stacked rock tilt so every stone catches light differently
+      dummyObj.rotation.set(
+        (nextBrickRand() - 0.5) * 0.06,
+        baseRotY + (nextBrickRand() - 0.5) * 0.06,
+        (nextBrickRand() - 0.5) * 0.05,
+      );
+      dummyObj.updateMatrix();
+
+      const vIdx = Math.floor(nextBrickRand() * VARIANT_COUNT);
+      variantMatrices[vIdx].push(dummyObj.matrix.clone());
+
+      // Subtle quarry-stone shade & cool slate variation
+      const shade = 0.84 + nextBrickRand() * 0.28;
+      const c = baseColor.clone().multiplyScalar(shade);
+      c.r = Math.min(1, c.r + (nextBrickRand() - 0.52) * 0.03);
+      c.b = Math.min(1, c.b + (nextBrickRand() - 0.42) * 0.05);
+      variantColors[vIdx].push(c);
+    };
 
     for (const side of [-1, 1] as const) {
       for (let r = 0; r < rows; r++) {
-        const yCenter = (r + 0.5) * rowH;
-        const brickH = rowH - gap;
-        const startOffset = r % 2 === 1 ? 0.45 : 0;
+        const rowBottom = r * rowH;
+        const startOffset = r % 2 === 1 ? 0.55 : 0;
 
         let cursor = -usableSpan * 0.5;
         let col = 0;
         while (cursor < usableSpan * 0.5 - 0.08) {
           const targetW =
             col === 0 && startOffset > 0
-              ? startOffset + nextBrickRand() * 0.3
-              : 0.85 + nextBrickRand() * 0.55;
+              ? startOffset + nextBrickRand() * 0.4
+              : 0.78 + nextBrickRand() * 0.95;
           const remaining = usableSpan * 0.5 - cursor;
-          const rawW = remaining < 0.95 ? remaining : Math.min(targetW, remaining);
-          const brickW = rawW - gap;
+          const rawW = remaining < 1.0 ? remaining : Math.min(targetW, remaining);
+          const stoneW = rawW - gap;
 
-          if (brickW > 0.22) {
+          if (stoneW > 0.25) {
             const centerAlong = cursor + rawW * 0.5;
-            const protrude = 0.045 + nextBrickRand() * 0.1; // 4.5–14.5 cm real 3D relief
-            const blockDepth = 0.18;
-            const faceOffset = side * (thickness * 0.5 + protrude - blockDepth * 0.5);
-
-            if (alongX) {
-              dummyObj.position.set(wall.x + centerAlong, yCenter, wall.z + faceOffset);
-              dummyObj.scale.set(brickW, brickH, blockDepth);
+            const splitDouble = rawW >= 0.7 && nextBrickRand() < 0.42;
+            if (splitDouble) {
+              const splitRatio = 0.42 + nextBrickRand() * 0.16;
+              const lowerH = rowH * splitRatio - gap;
+              const upperH = rowH * (1 - splitRatio) - gap;
+              pushStone(side, centerAlong, rowBottom + lowerH * 0.5 + gap * 0.5, stoneW, lowerH);
+              pushStone(
+                side,
+                centerAlong,
+                rowBottom + rowH * splitRatio + upperH * 0.5 + gap * 0.5,
+                stoneW,
+                upperH,
+              );
             } else {
-              dummyObj.position.set(wall.x + faceOffset, yCenter, wall.z + centerAlong);
-              dummyObj.scale.set(blockDepth, brickH, brickW);
+              const stoneH = rowH - gap;
+              pushStone(side, centerAlong, rowBottom + rowH * 0.5, stoneW, stoneH);
             }
-
-            // Subtle hand-stacked stone tilt so adjacent blocks catch light at different angles
-            dummyObj.rotation.set(
-              (nextBrickRand() - 0.5) * 0.045,
-              (nextBrickRand() - 0.5) * 0.045,
-              (nextBrickRand() - 0.5) * 0.045,
-            );
-            dummyObj.updateMatrix();
-            brickMatrices.push(dummyObj.matrix.clone());
-
-            const shade = 0.86 + nextBrickRand() * 0.26;
-            brickColors.push(baseColor.clone().multiplyScalar(shade));
           }
 
           cursor += rawW;
@@ -495,23 +585,22 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     colliders.push(makeBoxFromCenter(wall.x, wall.z, wall.width, wall.depth, undefined, wall.height));
   }
 
-  // Render all 3D protruding stone blocks in ONE draw call via InstancedMesh
-  if (brickMatrices.length > 0) {
-    const stoneBlockGeo = new THREE.BoxGeometry(1, 1, 1);
-    const stoneBlockMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.85,
-      metalness: 0.06,
-      flatShading: true,
-    });
-    const instancedStones = new THREE.InstancedMesh(
-      stoneBlockGeo,
-      stoneBlockMat,
-      brickMatrices.length,
-    );
-    for (let i = 0; i < brickMatrices.length; i++) {
-      instancedStones.setMatrixAt(i, brickMatrices[i]);
-      instancedStones.setColorAt(i, brickColors[i]);
+  // Render all 4 sculpted dungeon stone variants in 4 InstancedMesh draw calls
+  const stoneBlockMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: 0.04,
+    flatShading: true,
+  });
+  for (let v = 0; v < VARIANT_COUNT; v++) {
+    const mats = variantMatrices[v];
+    const cols = variantColors[v];
+    if (mats.length === 0) continue;
+    const stoneBlockGeo = createDungeonStoneVariant(v + 1);
+    const instancedStones = new THREE.InstancedMesh(stoneBlockGeo, stoneBlockMat, mats.length);
+    for (let i = 0; i < mats.length; i++) {
+      instancedStones.setMatrixAt(i, mats[i]);
+      instancedStones.setColorAt(i, cols[i]);
     }
     instancedStones.instanceMatrix.needsUpdate = true;
     if (instancedStones.instanceColor) {
@@ -679,14 +768,14 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   forgeEmbers.scale.set(1.2, 0.7, 1.2);
   group.add(forgeEmbers);
 
-  // Chunky warm wooden ceiling rafters + angled diagonal knee braces across Hub and Vault
+  // Chunky warm honey-oak wooden ceiling rafters + angled diagonal knee braces across Hub and Vault
   const beamMat = new THREE.MeshStandardMaterial({
-    color: 0x99643c,
+    color: 0xb57c47,
     map: woodTex.map,
     normalMap: woodTex.normalMap,
-    normalScale: new THREE.Vector2(0.9, 0.9),
+    normalScale: new THREE.Vector2(0.8, 0.8),
     roughnessMap: woodTex.roughnessMap,
-    roughness: 0.84,
+    roughness: 0.82,
   });
   for (const bz of [-4, 4]) {
     const hubBeamX = new THREE.Mesh(new THREE.BoxGeometry(16, 0.42, 0.46), beamMat);
@@ -862,49 +951,90 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   group.add(mara.group);
   colliders.push(mara.collider);
 
-  // === CENTRAL HUB LANTERN (chained brass-ribbed octahedron) & LANDMARK LIGHTING ===
+  // === CENTRAL HUB LANTERN (12-ribbed bronze-framed golden octahedron matching demo.jpg) ===
   const chainMat = new THREE.MeshStandardMaterial({
-    color: 0x3a4052,
+    color: 0x3b3d4a,
     roughness: 0.45,
-    metalness: 0.65,
+    metalness: 0.68,
   });
-  const lanternBrassMat = new THREE.MeshStandardMaterial({
-    color: 0xd49b4b,
-    roughness: 0.35,
-    metalness: 0.65,
+  const lanternBronzeMat = new THREE.MeshStandardMaterial({
+    color: 0x8f6632,
+    roughness: 0.4,
+    metalness: 0.62,
     flatShading: true,
   });
+
+  // Ceiling anchor plate + iron chain links
+  const ceilingPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.08, 6), chainMat);
+  ceilingPlate.position.set(0, WALL_H - 0.04, 0);
+  group.add(ceilingPlate);
+
   for (let i = 0; i < 4; i++) {
-    const link = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 5, 8), chainMat);
-    link.position.set(0, WALL_H - 0.18 - i * 0.22, 0);
+    const link = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.022, 5, 8), chainMat);
+    link.position.set(0, WALL_H - 0.16 - i * 0.16, 0);
     link.rotation.y = i % 2 === 0 ? 0 : Math.PI / 2;
     group.add(link);
   }
 
   const hubLanternGroup = new THREE.Group();
-  hubLanternGroup.position.set(0, WALL_H - 1.32, 0);
+  hubLanternGroup.position.set(0, WALL_H - 1.38, 0);
+
+  const lanternRadius = 0.56;
   const lanternCore = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.56, 0),
+    new THREE.OctahedronGeometry(lanternRadius * 0.96, 0),
     new THREE.MeshStandardMaterial({
-      color: 0xffe38f,
-      emissive: 0xffa62b,
-      emissiveIntensity: 1.3,
+      color: 0xffd966,
+      emissive: 0xff9f24,
+      emissiveIntensity: 1.25,
+      roughness: 0.25,
       flatShading: true,
     }),
   );
   hubLanternGroup.add(lanternCore);
-  const lanternRing = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 4), lanternBrassMat);
-  lanternRing.rotation.y = Math.PI / 4;
-  hubLanternGroup.add(lanternRing);
-  const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.22, 4), lanternBrassMat);
-  lanternCap.position.y = 0.56;
-  lanternCap.rotation.y = Math.PI / 4;
-  hubLanternGroup.add(lanternCap);
+
+  // Build 12 crisp 3D bronze frame struts along every edge of the octahedron
+  const octVerts = [
+    new THREE.Vector3(0, lanternRadius, 0), // 0: top
+    new THREE.Vector3(0, -lanternRadius, 0), // 1: bottom
+    new THREE.Vector3(lanternRadius, 0, 0), // 2: +X
+    new THREE.Vector3(-lanternRadius, 0, 0), // 3: -X
+    new THREE.Vector3(0, 0, lanternRadius), // 4: +Z
+    new THREE.Vector3(0, 0, -lanternRadius), // 5: -Z
+  ];
+  const octEdges: [number, number][] = [
+    [0, 2], [0, 3], [0, 4], [0, 5], // upper pyramid ribs
+    [1, 2], [1, 3], [1, 4], [1, 5], // lower pyramid ribs
+    [2, 4], [4, 3], [3, 5], [5, 2], // equator ribs
+  ];
+  const upVec = new THREE.Vector3(0, 1, 0);
+  for (const [aIdx, bIdx] of octEdges) {
+    const a = octVerts[aIdx];
+    const b = octVerts[bIdx];
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const len = dir.length();
+    const strut = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.024, len, 5),
+      lanternBronzeMat,
+    );
+    strut.position.addVectors(a, b).multiplyScalar(0.5);
+    strut.quaternion.setFromUnitVectors(upVec, dir.normalize());
+    hubLanternGroup.add(strut);
+  }
+
+  // Top hanging ring & bottom bronze finial
+  const topFinial = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.022, 5, 8), lanternBronzeMat);
+  topFinial.position.y = lanternRadius + 0.06;
+  hubLanternGroup.add(topFinial);
+
+  const botFinial = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), lanternBronzeMat);
+  botFinial.position.y = -lanternRadius - 0.02;
+  hubLanternGroup.add(botFinial);
+
   group.add(hubLanternGroup);
 
-  // Keep ambient fill intentionally low so lanterns, torches, and shadows carve real 3D contrast
-  group.add(new THREE.HemisphereLight(0x88a8e6, 0x1d1f30, 0.34));
-  group.add(new THREE.AmbientLight(0x8ea2cc, 0.1));
+  // Cool slate-blue ambient fill balanced against the warm golden Hub lantern (matches demo.jpg color harmony)
+  group.add(new THREE.HemisphereLight(0x88aae8, 0x2a324d, 0.58));
+  group.add(new THREE.AmbientLight(0x7c96cc, 0.16));
 
   const addLight = (
     color: number,
