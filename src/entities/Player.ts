@@ -52,18 +52,22 @@ export class Player {
     // Separate viewmodel scene/camera rendered after clearDepth() so the rifle never clips walls
     this.viewmodelScene = new THREE.Scene();
     this.viewmodelCamera = new THREE.PerspectiveCamera(fov, aspect, 0.02, 5);
-    const vmHemi = new THREE.HemisphereLight(0xc2d8ff, 0x26293b, 0.9);
-    const vmDir = new THREE.DirectionalLight(0xffd28a, 1.35);
-    vmDir.position.set(1.5, 2.5, 2.0);
-    const vmCrystalLight = new THREE.PointLight(0xffb84d, 2.2, 2.0, 1.5);
-    vmCrystalLight.position.set(0.32, -0.05, -0.58);
-    this.viewmodelScene.add(vmHemi, vmDir, vmCrystalLight);
+    // Directional key from upper-left-front (matching Hub lantern) + cool side rim so crystal facets & brass have rich 3D contrast
+    const vmHemi = new THREE.HemisphereLight(0xa6c2f0, 0x202436, 0.68);
+    const vmDir = new THREE.DirectionalLight(0xffd78c, 1.55);
+    vmDir.position.set(-1.8, 2.6, -0.8);
+    const vmRim = new THREE.DirectionalLight(0x6e8cc4, 0.55);
+    vmRim.position.set(1.8, 0.9, 0.4);
+    const vmCrystalLight = new THREE.PointLight(0xffa733, 1.1, 1.6, 1.6);
+    vmCrystalLight.position.set(0.32, -0.02, -0.56);
+    this.viewmodelScene.add(vmHemi, vmDir, vmRim, vmCrystalLight);
 
     this.crystalMat = new THREE.MeshStandardMaterial({
-      color: 0xfff0b3,
-      emissive: 0xffb347,
-      emissiveIntensity: 1.3,
-      roughness: 0.2,
+      color: 0xe68e22,
+      emissive: 0x8f3e08,
+      emissiveIntensity: 0.22,
+      roughness: 0.22,
+      metalness: 0.14,
       flatShading: true,
     });
     this.muzzleAnchor = new THREE.Object3D();
@@ -87,111 +91,118 @@ export class Player {
 
   private createLanternRifleViewModel(): THREE.Group {
     const group = new THREE.Group();
-    group.position.set(0.32, -0.26, -0.52);
+    // Classic 3/4 angled hero profile matching demo.jpg
+    group.position.set(0.36, -0.25, -0.5);
+    group.rotation.set(0.03, 0.17, 0.02);
 
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: 0x677a96,
-      roughness: 0.48,
-      metalness: 0.28,
+      color: 0x7388a8,
+      roughness: 0.45,
+      metalness: 0.22,
       flatShading: true,
     });
     const darkMetalMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4559,
-      roughness: 0.55,
-      metalness: 0.45,
+      color: 0x4b5c78,
+      roughness: 0.5,
+      metalness: 0.35,
       flatShading: true,
     });
     const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xdba648,
-      roughness: 0.34,
-      metalness: 0.62,
+      color: 0xe3ad48,
+      roughness: 0.32,
+      metalness: 0.58,
       flatShading: true,
     });
     const woodMat = new THREE.MeshStandardMaterial({
-      color: 0x6e472b,
-      roughness: 0.78,
+      color: 0x784f30,
+      roughness: 0.74,
       flatShading: true,
     });
     const sleeveMat = new THREE.MeshStandardMaterial({
-      color: 0x556987,
-      roughness: 0.7,
+      color: 0x627799,
+      roughness: 0.68,
       flatShading: true,
     });
     const skinMat = new THREE.MeshStandardMaterial({
-      color: 0xe8c4a2,
-      roughness: 0.65,
+      color: 0xebd0b5,
+      roughness: 0.62,
       flatShading: true,
     });
 
-    // Stylized sleeve, brass cuff, and hand gripping the stock (matches demo foreground)
-    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, 0.24), sleeveMat);
-    sleeve.position.set(-0.08, -0.14, 0.21);
-    sleeve.rotation.set(0.22, 0.28, 0.12);
+    // Visible low-poly sleeve, wide brass cuff, and hand gripping the wooden stock (matches demo.jpg)
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.105, 0.26), sleeveMat);
+    sleeve.position.set(-0.11, -0.14, 0.22);
+    sleeve.rotation.set(0.24, 0.36, 0.14);
     group.add(sleeve);
 
-    const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.115, 0.055), brassMat);
-    cuff.position.set(-0.06, -0.11, 0.11);
-    cuff.rotation.set(0.22, 0.28, 0.12);
+    const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.125, 0.065), brassMat);
+    cuff.position.set(-0.085, -0.105, 0.1);
+    cuff.rotation.set(0.24, 0.36, 0.14);
     group.add(cuff);
 
-    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.09, 0.1), skinMat);
-    hand.position.set(-0.04, -0.08, 0.03);
-    hand.rotation.set(0.1, 0.18, 0);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.095, 0.11), skinMat);
+    hand.position.set(-0.055, -0.065, 0.01);
+    hand.rotation.set(0.1, 0.22, 0);
     group.add(hand);
 
-    // Warm wooden under-stock
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.085, 0.36), woodMat);
-    stock.position.set(0, -0.055, 0.05);
+    // Warm walnut under-stock
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.09, 0.42), woodMat);
+    stock.position.set(0, -0.055, 0.03);
     group.add(stock);
 
     // Sculpted faceted slate-blue receiver
-    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.115, 0.44), bodyMat);
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.11, 0.46), bodyMat);
     receiver.position.set(0, 0.015, -0.02);
     group.add(receiver);
 
-    // Top bevel rail
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.03, 0.42), darkMetalMat);
-    topRail.position.set(0, 0.08, -0.05);
+    // Chamfered top rail
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.028, 0.44), darkMetalMat);
+    topRail.position.set(0, 0.078, -0.05);
     group.add(topRail);
 
-    // Ornate stepped brass collar & side brackets
-    const rearBracket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.135, 0.07), brassMat);
-    rearBracket.position.set(0, 0.015, 0.04);
+    // Ornate stepped brass side-brackets & front collar
+    const rearBracket = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.135, 0.075), brassMat);
+    rearBracket.position.set(0, 0.012, 0.06);
     group.add(rearBracket);
 
-    const frontCollar = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.14, 0.085), brassMat);
+    const midStrap = new THREE.Mesh(new THREE.BoxGeometry(0.142, 0.075, 0.06), brassMat);
+    midStrap.position.set(0, -0.015, -0.06);
+    group.add(midStrap);
+
+    const frontCollar = new THREE.Mesh(new THREE.BoxGeometry(0.148, 0.138, 0.085), brassMat);
     frontCollar.position.set(0, 0.015, -0.17);
     group.add(frontCollar);
 
-    // Brass cradle pedestal for the prominent glowing octahedron crystal
-    const cradle = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.065, 0.045, 6), brassMat);
-    cradle.position.set(0, 0.095, -0.07);
+    // Brass pedestal cradle for the faceted golden-amber octahedron crystal
+    const cradle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.048, 6), brassMat);
+    cradle.position.set(0, 0.095, -0.06);
     group.add(cradle);
 
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.078, 0), this.crystalMat);
-    crystal.position.set(0, 0.175, -0.07);
-    crystal.scale.set(0.95, 1.15, 0.95);
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.082, 0), this.crystalMat);
+    crystal.position.set(0, 0.18, -0.06);
+    crystal.scale.set(0.95, 1.12, 0.95);
+    crystal.rotation.y = 0.42; // Crisp vertical ridge separating lit gold & shaded amber facets
     group.add(crystal);
 
-    // Faceted slate-blue + brass barrel with iron front sight
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.28, 6), bodyMat);
+    // Faceted slate-blue barrel with brass tip & crisp front sight
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.045, 0.3, 6), bodyMat);
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.025, -0.34);
+    barrel.position.set(0, 0.025, -0.35);
     group.add(barrel);
 
-    const barrelTip = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.045, 6), brassMat);
+    const barrelTip = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.048, 6), brassMat);
     barrelTip.rotation.x = Math.PI / 2;
-    barrelTip.position.set(0, 0.025, -0.46);
+    barrelTip.position.set(0, 0.025, -0.48);
     group.add(barrelTip);
 
-    const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.04, 0.024), brassMat);
-    frontSight.position.set(0, 0.072, -0.45);
+    const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.044, 0.026), brassMat);
+    frontSight.position.set(0, 0.074, -0.47);
     group.add(frontSight);
 
-    this.muzzleAnchor.position.set(0, 0.025, -0.5);
+    this.muzzleAnchor.position.set(0, 0.025, -0.52);
     group.add(this.muzzleAnchor);
 
-    this.muzzleFlashMesh.position.set(0, 0.025, -0.51);
+    this.muzzleFlashMesh.position.set(0, 0.025, -0.53);
     group.add(this.muzzleFlashMesh);
 
     return group;
@@ -273,8 +284,10 @@ export class Player {
   }
 
   public getMuzzleWorldPosition(): THREE.Vector3 {
-    // Project the viewmodel muzzle local offset into world space via the main camera
-    const localMuzzle = this.weaponGroup.position.clone().add(this.muzzleAnchor.position);
+    // Compute exact rotated + translated muzzle tip in camera space, then transform into world space
+    this.weaponGroup.updateMatrixWorld(true);
+    const localMuzzle = new THREE.Vector3();
+    this.muzzleAnchor.getWorldPosition(localMuzzle);
     this.camera.updateMatrixWorld(true);
     return localMuzzle.applyMatrix4(this.camera.matrixWorld);
   }
@@ -401,14 +414,14 @@ export class Player {
     }
 
     const r = this.weapon.heatRatio;
-    const coolColor = new THREE.Color(0xfff0b3);
-    const hotColor = new THREE.Color(0xff5a36);
+    const coolColor = new THREE.Color(0xe68e22);
+    const hotColor = new THREE.Color(0xff4c24);
     this.crystalMat.color.copy(coolColor).lerp(hotColor, r);
 
-    const coolEmissive = new THREE.Color(0xffb347);
-    const hotEmissive = new THREE.Color(0xff2e00);
+    const coolEmissive = new THREE.Color(0x8f3e08);
+    const hotEmissive = new THREE.Color(0xff2a00);
     this.crystalMat.emissive.copy(coolEmissive).lerp(hotEmissive, r);
-    this.crystalMat.emissiveIntensity = 1.2 + r * 1.8;
+    this.crystalMat.emissiveIntensity = 0.22 + r * 1.35;
   }
 
   private syncCameraTransform(motionEffects: boolean, cameraShake: boolean): void {
@@ -426,15 +439,15 @@ export class Player {
     this.camera.rotation.x = this.pitch;
     this.camera.rotation.z = 0;
 
-    const zOffset = -0.52 + this.recoilOffset + this.wallTuckOffset;
+    const zOffset = -0.5 + this.recoilOffset + this.wallTuckOffset;
     if (motionEffects) {
       this.weaponGroup.position.set(
-        0.32 + Math.cos(this.bobTimer) * 0.008,
-        -0.26 + Math.sin(this.bobTimer * 2) * 0.008,
+        0.36 + Math.cos(this.bobTimer) * 0.008,
+        -0.25 + Math.sin(this.bobTimer * 2) * 0.008,
         zOffset,
       );
     } else {
-      this.weaponGroup.position.set(0.32, -0.26, zOffset);
+      this.weaponGroup.position.set(0.36, -0.25, zOffset);
     }
   }
 }

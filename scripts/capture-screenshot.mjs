@@ -166,13 +166,19 @@ try {
     `,
   });
 
-  await new Promise((r) => setTimeout(r, 1300));
+  await new Promise((r) => setTimeout(r, 900));
 
+  // Stop walking and fire a shot so the bolt beam & starburst impact are captured mid-frame
   await send('Runtime.evaluate', {
-    expression: `window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }))`,
+    expression: `
+      (() => {
+        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+      })()
+    `,
   });
 
-  await new Promise((r) => setTimeout(r, 400));
+  await new Promise((r) => setTimeout(r, 60));
 
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });

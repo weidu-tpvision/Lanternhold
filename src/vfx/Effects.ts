@@ -39,25 +39,25 @@ export class EffectsManager {
       dir.normalize(),
     );
 
-    // Bright white-gold core beam
-    const coreGeo = new THREE.CylinderGeometry(0.022, 0.032, len, 6);
+    // Tapered bright white-gold energy beam (wider at muzzle, focused toward impact like demo.jpg)
+    const coreGeo = new THREE.CylinderGeometry(0.016, 0.042, len, 6);
     const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xfff8cc,
+      color: 0xfff9d6,
       transparent: true,
-      opacity: 0.98,
+      opacity: 1.0,
     });
     const coreMesh = new THREE.Mesh(coreGeo, coreMat);
     coreMesh.position.copy(mid);
     coreMesh.quaternion.copy(quat);
     this.scene.add(coreMesh);
-    this.tracers.push({ mesh: coreMesh, life: 0.1, maxLife: 0.1 });
+    this.tracers.push({ mesh: coreMesh, life: 0.14, maxLife: 0.14 });
 
-    // Soft golden outer glow halo
-    const haloGeo = new THREE.CylinderGeometry(0.065, 0.085, len, 6);
+    // Warm golden outer glow cone
+    const haloGeo = new THREE.CylinderGeometry(0.045, 0.115, len, 6);
     const haloMat = new THREE.MeshBasicMaterial({
       color: 0xffb833,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.55,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -65,24 +65,50 @@ export class EffectsManager {
     haloMesh.position.copy(mid);
     haloMesh.quaternion.copy(quat);
     this.scene.add(haloMesh);
-    this.tracers.push({ mesh: haloMesh, life: 0.11, maxLife: 0.11 });
+    this.tracers.push({ mesh: haloMesh, life: 0.15, maxLife: 0.15 });
   }
 
-  public spawnImpactSparks(point: THREE.Vector3, color: number, count = 6): void {
-    // Brief bright starburst flash at impact center
-    const flashGeo = new THREE.OctahedronGeometry(0.24, 0);
-    const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xfff7b8,
+  public spawnImpactSparks(point: THREE.Vector3, color: number, count = 8): void {
+    // Multi-spiked 3D golden-white starburst flash at impact center (matches demo.jpg)
+    const spikeDirs: [number, number, number][] = [
+      [0, 0, 0],
+      [0, 0, Math.PI / 2],
+      [Math.PI / 2, 0, 0],
+      [0, 0, Math.PI / 4],
+      [0, 0, -Math.PI / 4],
+    ];
+    for (const [rx, ry, rz] of spikeDirs) {
+      const spikeGeo = new THREE.OctahedronGeometry(0.11, 0);
+      spikeGeo.scale(0.55, 3.4, 0.55);
+      const spikeMat = new THREE.MeshBasicMaterial({
+        color: 0xfff6b8,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const spike = new THREE.Mesh(spikeGeo, spikeMat);
+      spike.position.copy(point);
+      spike.rotation.set(rx, ry, rz);
+      this.scene.add(spike);
+      this.tracers.push({ mesh: spike, life: 0.16, maxLife: 0.16 });
+    }
+
+    // Bright glowing central impact core
+    const coreGeo = new THREE.OctahedronGeometry(0.22, 0);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.98,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const flash = new THREE.Mesh(flashGeo, flashMat);
-    flash.position.copy(point);
-    this.scene.add(flash);
-    this.tracers.push({ mesh: flash, life: 0.11, maxLife: 0.11 });
+    const core = new THREE.Mesh(coreGeo, coreMat);
+    core.position.copy(point);
+    this.scene.add(core);
+    this.tracers.push({ mesh: core, life: 0.15, maxLife: 0.15 });
 
+    // Flying golden diamond sparks
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color,
@@ -94,14 +120,14 @@ export class EffectsManager {
       this.scene.add(mesh);
 
       const angle = Math.random() * Math.PI * 2;
-      const speed = 2.0 + Math.random() * 3.6;
+      const speed = 2.2 + Math.random() * 3.8;
       this.sparks.push({
         mesh,
         vx: Math.cos(angle) * speed,
-        vy: 1.0 + Math.random() * 2.8,
+        vy: 1.0 + Math.random() * 3.0,
         vz: Math.sin(angle) * speed,
-        life: 0.24 + Math.random() * 0.16,
-        maxLife: 0.4,
+        life: 0.26 + Math.random() * 0.18,
+        maxLife: 0.44,
       });
     }
   }

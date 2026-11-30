@@ -331,9 +331,9 @@ export class Prowler extends Enemy {
       collisionRadius: PROWLER.collisionRadius * scale,
       hurtboxRadius: PROWLER.hurtboxRadius * scale,
       hurtboxHeight: PROWLER.hurtboxHeight * scale,
-      bodyColor: 0x4d3b6b,
-      accentColor: 0xffcb3d,
-      accentEmissive: 0xff9f1c,
+      bodyColor: 0x5c4678,
+      accentColor: 0xffd147,
+      accentEmissive: 0xffa61a,
       zone: options.zone,
       patrolPoints: options.patrolPoints,
     });
@@ -344,9 +344,29 @@ export class Prowler extends Enemy {
 
   private buildMesh(): THREE.Group {
     const armorMat = new THREE.MeshStandardMaterial({
-      color: 0x35284d,
-      roughness: 0.62,
-      metalness: 0.16,
+      color: 0x43315c,
+      roughness: 0.65,
+      metalness: 0.14,
+      flatShading: true,
+    });
+    const hornBaseMat = new THREE.MeshStandardMaterial({
+      color: 0xb8862e,
+      roughness: 0.45,
+      metalness: 0.4,
+      flatShading: true,
+    });
+    const hornMat = new THREE.MeshStandardMaterial({
+      color: 0xffd25a,
+      emissive: 0xd98a18,
+      emissiveIntensity: 0.35,
+      roughness: 0.35,
+      metalness: 0.25,
+      flatShading: true,
+    });
+    const eyeMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0a0,
+      emissive: 0xffb824,
+      emissiveIntensity: 1.5,
       flatShading: true,
     });
 
@@ -357,79 +377,99 @@ export class Prowler extends Enemy {
       return mesh;
     };
 
-    // Sturdy stubby legs & blocky feet
-    const legGeo = new THREE.BoxGeometry(0.32, 0.42, 0.36);
+    // Sturdy wide-set blocky legs & boots (matches demo.jpg stance)
+    const legGeo = new THREE.BoxGeometry(0.32, 0.38, 0.38);
     const legL = addPart(new THREE.Mesh(legGeo, armorMat));
-    legL.position.set(-0.27, 0.21, 0);
+    legL.position.set(-0.3, 0.19, 0);
     const legR = addPart(new THREE.Mesh(legGeo, armorMat));
-    legR.position.set(0.27, 0.21, 0);
+    legR.position.set(0.3, 0.19, 0);
 
-    // Broad chunky storybook beast torso + belt plate
-    const torso = addPart(new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.92, 0.76), this.bodyMat));
-    torso.position.y = 0.86;
+    // Broad chunky storybook beast torso + belt plate + upper chest bevel
+    const torso = addPart(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.84, 0.72), this.bodyMat));
+    torso.position.y = 0.8;
 
-    const belt = addPart(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.18, 0.8), armorMat));
-    belt.position.y = 0.48;
+    const belt = addPart(new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.16, 0.76), armorMat));
+    belt.position.y = 0.46;
 
-    // Wide blocky head with overhanging brow ridge
-    const head = addPart(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.56, 0.66), this.bodyMat));
-    head.position.set(0, 1.52, 0.14);
+    // Snug low-set blocky head nestled between broad shoulders (matches demo.jpg)
+    const head = addPart(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.52, 0.64), this.bodyMat));
+    head.position.set(0, 1.42, 0.1);
 
-    const brow = addPart(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.72), armorMat));
-    brow.position.set(0, 1.72, 0.16);
+    const brow = addPart(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 0.68), armorMat));
+    brow.position.set(0, 1.64, 0.12);
 
-    // Two-segment curved golden horns
-    const hornBaseGeo = new THREE.CylinderGeometry(0.08, 0.12, 0.24, 5);
-    const hornTipGeo = new THREE.ConeGeometry(0.085, 0.28, 5);
+    // 3-segment outward-curving bull-style golden horns (matches demo.jpg)
+    const addCurvedHorn = (side: -1 | 1) => {
+      const hGroup = new THREE.Group();
+      hGroup.position.set(side * 0.36, 1.62, 0.1);
 
-    const leftHornBase = addPart(new THREE.Mesh(hornBaseGeo, this.accentMat));
-    leftHornBase.position.set(-0.34, 1.84, 0.1);
-    leftHornBase.rotation.z = 0.58;
-    const leftHornTip = addPart(new THREE.Mesh(hornTipGeo, this.accentMat));
-    leftHornTip.position.set(-0.44, 2.04, 0.1);
-    leftHornTip.rotation.z = 0.15;
+      const seg1 = addPart(
+        new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 0.2, 6), hornBaseMat),
+        hGroup,
+      );
+      seg1.position.set(side * 0.08, 0.05, 0);
+      seg1.rotation.z = side * -1.05;
 
-    const rightHornBase = addPart(new THREE.Mesh(hornBaseGeo, this.accentMat));
-    rightHornBase.position.set(0.34, 1.84, 0.1);
-    rightHornBase.rotation.z = -0.58;
-    const rightHornTip = addPart(new THREE.Mesh(hornTipGeo, this.accentMat));
-    rightHornTip.position.set(0.44, 2.04, 0.1);
-    rightHornTip.rotation.z = -0.15;
+      const seg2 = addPart(
+        new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.088, 0.22, 6), hornMat),
+        hGroup,
+      );
+      seg2.position.set(side * 0.2, 0.18, 0);
+      seg2.rotation.z = side * -0.45;
+
+      const tip = addPart(
+        new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.22, 6), hornMat),
+        hGroup,
+      );
+      tip.position.set(side * 0.24, 0.35, 0);
+      tip.rotation.z = side * 0.12;
+
+      this.visualRoot.add(hGroup);
+    };
+    addCurvedHorn(-1);
+    addCurvedHorn(1);
 
     // Larger Vault Guardian wears a glowing center crown crest so it reads instantly as the boss
     if (this.scaleFactor > 1.15) {
       const crest = addPart(new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), this.accentMat));
-      crest.position.set(0, 2.04, 0.14);
+      crest.position.set(0, 1.94, 0.12);
     }
 
-    // Glowing amber eyes (+Z is forward for Enemy mesh)
-    const eyeGeo = new THREE.BoxGeometry(0.16, 0.11, 0.08);
-    const eyeL = new THREE.Mesh(eyeGeo, this.accentMat);
-    eyeL.position.set(-0.18, 1.56, 0.47);
-    const eyeR = new THREE.Mesh(eyeGeo, this.accentMat);
-    eyeR.position.set(0.18, 1.56, 0.47);
+    // Expressive angled glowing golden eyes (+Z is forward)
+    const eyeGeo = new THREE.BoxGeometry(0.15, 0.095, 0.06);
+    const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
+    eyeL.position.set(-0.18, 1.46, 0.43);
+    eyeL.rotation.z = -0.14;
+    const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
+    eyeR.position.set(0.18, 1.46, 0.43);
+    eyeR.rotation.z = 0.14;
     this.visualRoot.add(eyeL, eyeR);
 
-    // Segmented chunky arms & gauntlets pivoting for readable windup telegraph
+    // Chunky V-angled arms with distinct shoulders, forearms & broad blocky fists
     const arms = new THREE.Group();
-    arms.position.set(0, 1.24, 0.08);
-    const shoulderGeo = new THREE.BoxGeometry(0.34, 0.34, 0.36);
-    const forearmGeo = new THREE.BoxGeometry(0.3, 0.58, 0.32);
+    arms.position.set(0, 1.16, 0.06);
+    const shoulderGeo = new THREE.BoxGeometry(0.34, 0.32, 0.34);
+    const forearmGeo = new THREE.BoxGeometry(0.3, 0.48, 0.32);
+    const fistGeo = new THREE.BoxGeometry(0.34, 0.24, 0.34);
 
-    const shL = addPart(new THREE.Mesh(shoulderGeo, armorMat), arms);
-    shL.position.set(-0.68, 0.02, 0.04);
-    const faL = addPart(new THREE.Mesh(forearmGeo, this.bodyMat), arms);
-    faL.position.set(-0.72, -0.34, 0.18);
-    faL.rotation.x = -0.25;
+    for (const side of [-1, 1] as const) {
+      const armPivot = new THREE.Group();
+      armPivot.position.set(side * 0.64, 0.02, 0.04);
+      armPivot.rotation.z = side * 0.34; // Characteristic outward monster stance
 
-    const shR = addPart(new THREE.Mesh(shoulderGeo, armorMat), arms);
-    shR.position.set(0.68, 0.02, 0.04);
-    const faR = addPart(new THREE.Mesh(forearmGeo, this.bodyMat), arms);
-    faR.position.set(0.72, -0.34, 0.18);
-    faR.rotation.x = -0.25;
+      addPart(new THREE.Mesh(shoulderGeo, armorMat), armPivot);
+      const forearm = addPart(new THREE.Mesh(forearmGeo, this.bodyMat), armPivot);
+      forearm.position.set(side * 0.08, -0.32, 0.16);
+      forearm.rotation.x = -0.45;
+
+      const fist = addPart(new THREE.Mesh(fistGeo, armorMat), armPivot);
+      fist.position.set(side * 0.1, -0.54, 0.28);
+      fist.rotation.x = -0.45;
+
+      arms.add(armPivot);
+    }
 
     this.visualRoot.add(arms);
-
     return arms;
   }
 
@@ -546,9 +586,9 @@ export class Spitter extends Enemy {
       collisionRadius: SPITTER.collisionRadius,
       hurtboxRadius: SPITTER.hurtboxRadius,
       hurtboxHeight: SPITTER.hurtboxHeight,
-      bodyColor: 0x2a6f77,
-      accentColor: 0xff70d9,
-      accentEmissive: 0xc2259a,
+      bodyColor: 0x398894,
+      accentColor: 0xff7ae0,
+      accentEmissive: 0xd936b3,
       zone: options.zone,
       patrolPoints: options.patrolPoints,
     });
