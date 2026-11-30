@@ -22,7 +22,7 @@ The Hub uses cool slate stone, staggered flagstones, and a warm pool of light be
 | --- | --- | --- |
 | **1. Movement & browser build** | Vite + Three.js + TypeScript scaffold, Pointer Lock look, WASD + Shift sprint, 2D XZ sliding collision, stylized test arena, Pause/Settings menu, production build | Done |
 | **2. Combat room** | Lantern Rifle (hitscan + visible bolt tracer + heat/overheat), medkits, Prowler, Spitter, Web Audio cues | Done |
-| **3. Complete greybox run** | Hub, Cistern, Forge, wing connector, Vault, Mara's walkway, escape route, stars & victory screen | Done |
+| **3. Complete greybox run** | Hub, Cistern, Forge, wing connector, Vault, Mara's escape route, stars & victory screen | Done |
 | **4. Checkpoint & playtest** | Vault checkpoint retry, encounter tuning, landmark sightlines, toggleable minimap, playtest polish | Done |
 | **5. Stylized polish & bundle** | Refined chunky storybook props, lighting, boss silhouette, muzzle flash, outdoor victory scene & deployable static bundle | Done |
 
@@ -112,7 +112,7 @@ Running `npm run build` outputs a self-contained static bundle in `dist/` (using
     ├── entities/
     │   ├── Player.ts           # First-person camera rig, movement, 3/4 Lantern Rifle viewmodel
     │   ├── Enemy.ts            # Prowler, Vault Guardian & Spitter state machines + flip defeat
-    │   └── Interactables.ts    # DoorGate, SealPedestal, MaraCell & elevated walkway guide
+    │   └── Interactables.ts    # DoorGate, SealPedestal, MaraCell & escape route guide
     ├── level/
     │   ├── LanternholdLevel.ts # Full fortress layout, instanced dungeon stones, columns & lanterns
     │   └── ProceduralTextures.ts # Canvas2D stone, wood, door & contact-AO texture generators

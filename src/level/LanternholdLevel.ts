@@ -1009,25 +1009,13 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   group.add(seals.blue.group, seals.amber.group);
   colliders.push(seals.blue.collider, seals.amber.collider);
 
-  // === SERVICE PASSAGE ELEVATED WALKWAY & LANTERNS ===
-  const walkwayMat = new THREE.MeshStandardMaterial({
-    color: 0x7d6b4e,
-    roughness: 0.75,
-  });
-  const walkwayShelf = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 20.5), walkwayMat);
-  walkwayShelf.position.set(15.1, 2.05, -9.5);
-  const approachShelf = new THREE.Mesh(new THREE.BoxGeometry(5.75, 0.2, 0.8), walkwayMat);
-  approachShelf.position.set(11.825, 2.05, -19);
-  const hubShelf = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.2, 0.8), walkwayMat);
-  hubShelf.position.set(11.95, 2.05, 0);
-  group.add(walkwayShelf, approachShelf, hubShelf);
-
+  // === SERVICE PASSAGE LANTERNS ===
   const maraRoute = [
     { x: 6.5, z: -19, beacon: { x: 7.2, z: -19, yaw: Math.PI / 2, light: false } },
-    { x: 14.9, z: -19, beacon: { x: 13.5, z: -18.65, yaw: 0, light: true } },
-    { x: 14.9, z: -12.5, beacon: { x: 13.75, z: -12.5, yaw: 0, light: true } },
-    { x: 14.9, z: -6, beacon: { x: 13.3, z: -5.5, yaw: 0, light: true } },
-    { x: 14.9, z: 0, beacon: { x: 12.9, z: 0, yaw: -Math.PI / 2, light: true } },
+    { x: 13.75, z: -19, beacon: { x: 13.5, z: -18.65, yaw: 0, light: true } },
+    { x: 13.75, z: -12.5, beacon: { x: 13.75, z: -12.5, yaw: 0, light: true } },
+    { x: 13.75, z: -6, beacon: { x: 13.3, z: -5.5, yaw: 0, light: true } },
+    { x: 13.75, z: 0, beacon: { x: 12.9, z: 0, yaw: -Math.PI / 2, light: true } },
     { x: 9.5, z: 0, beacon: { x: 9.45, z: 0, yaw: -Math.PI / 2, light: false } },
   ];
 
@@ -1075,7 +1063,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     return { routeIndex, light, bulbMat, arrowMat, glow: 0 };
   });
 
-  // === PRINCESS MARA CELL & ESCAPE WALKWAY ROUTE ===
+  // === PRINCESS MARA CELL & ESCAPE ROUTE ===
   const mara = new MaraCellAndGuide(
     0,
     -24.2,

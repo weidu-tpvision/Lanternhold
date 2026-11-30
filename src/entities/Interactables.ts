@@ -291,13 +291,13 @@ export class MaraCellAndGuide {
   constructor(
     cellX: number,
     cellZ: number,
-    walkwayRoute: Vec2XZ[],
+    escapeRoute: Vec2XZ[],
     lanterns: ServiceLantern[],
   ) {
     this.x = cellX;
     this.z = cellZ;
     this.collider = makeBoxFromCenter(cellX, cellZ, 2.2, 2.2, 'mara-cell', 3.0);
-    this.route = walkwayRoute;
+    this.route = escapeRoute;
     this.lanterns = lanterns;
 
     this.group = new THREE.Group();
@@ -447,7 +447,8 @@ export class MaraCellAndGuide {
       return;
     }
 
-    // Move Mara along her protected elevated walkway route and ignite lanterns as she passes
+    // Let Mara settle onto the floor after leaving her cell, with a small walking bob.
+    let targetY = 0.036;
     if (this.routeIndex < this.route.length) {
       const target = this.route[this.routeIndex];
       const dx = target.x - this.maraGroup.position.x;
@@ -461,14 +462,10 @@ export class MaraCellAndGuide {
         this.maraGroup.position.x += (dx / dist) * Math.min(dist, speed * dt);
         this.maraGroup.position.z += (dz / dist) * Math.min(dist, speed * dt);
         this.maraGroup.rotation.y = Math.atan2(dx, dz);
+        targetY += Math.abs(Math.sin(this.animTime * 11)) * 0.047;
       }
-
-      // Gently lift Mara onto the elevated protected walkway (y = 2.15 m) once she leaves the cell
-      const targetY = this.routeIndex >= 1 ? 2.15 : 0.22;
-      this.maraGroup.position.y += (targetY - this.maraGroup.position.y) * Math.min(1, dt * 4);
-    } else {
-      this.maraGroup.position.y = 2.15 + Math.sin(this.animTime * 3) * 0.06;
     }
+    this.maraGroup.position.y += (targetY - this.maraGroup.position.y) * Math.min(1, dt * 12);
 
     this.stepLanterns(dt);
   }
