@@ -1,5 +1,7 @@
 # Lanternhold
 
+![Lanternhold Gameplay Demo](./assets/demo.jpg)
+
 A single-player, real-time 3D first-person adventure built for the browser with **Three.js**, **TypeScript**, and **Vite**.
 
 Sprint through a stylized storybook fortress maze, defeat the monsters guarding two magic seals (the Blue Cistern and the Amber Forge), rescue Princess Mara, and race through the illuminated escape passage to victory—all with lively movement, readable enemy telegraphs, and blood-free combat designed to be approachable for a 10-year-old audience.
