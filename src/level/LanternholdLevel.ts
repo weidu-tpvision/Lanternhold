@@ -435,10 +435,11 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const getMortarMat = (color: number): THREE.MeshStandardMaterial => {
     let mat = mortarMatCache.get(color);
     if (!mat) {
-      const dark = new THREE.Color(color).multiplyScalar(0.42);
+      // Natural shaded stone-grey backing so even close-up bevel seams never show black voids
+      const backing = new THREE.Color(color).multiplyScalar(0.72);
       mat = new THREE.MeshStandardMaterial({
-        color: dark,
-        roughness: 0.96,
+        color: backing,
+        roughness: 0.94,
         metalness: 0.02,
       });
       mortarMatCache.set(color, mat);
@@ -462,10 +463,11 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     const usableSpan = span - margin * 2;
     if (usableSpan < 0.45) return;
 
-    // 5 chunky dungeon stone courses with deep stepped protrusion and split double-stones
+    // 5 chunky dungeon stone courses whose beveled skirts interlock tightly (+4.5 cm overlap)
+    // so standing nose-to-wall shows crisp chiseled V-seams with zero open gaps
     const rows = 5;
     const rowH = wall.height / rows;
-    const gap = 0.02;
+    const overlap = 0.045;
     const baseColor = new THREE.Color(wall.color);
     const baseRotY = alongX ? 0 : Math.PI / 2;
 
@@ -476,9 +478,9 @@ export function buildLanternholdLevel(): LanternholdLevelData {
       stoneW: number,
       stoneH: number,
     ) => {
-      // Bold chunky depth protrusion (5–18 cm) so stones cast real shadows onto neighbors
-      const protrude = 0.05 + nextBrickRand() * 0.13;
-      const blockDepth = 0.34;
+      // Deeply rooted stones with chunky 3.5–13 cm protrusion so no void appears behind bevels
+      const protrude = 0.035 + nextBrickRand() * 0.095;
+      const blockDepth = 0.36;
       const faceOffset = side * (thickness * 0.5 + protrude - blockDepth * 0.5);
 
       if (alongX) {
@@ -490,9 +492,9 @@ export function buildLanternholdLevel(): LanternholdLevelData {
       dummyObj.scale.set(stoneW, stoneH, blockDepth);
       // Organic hand-stacked rock tilt so every stone catches light differently
       dummyObj.rotation.set(
-        (nextBrickRand() - 0.5) * 0.06,
-        baseRotY + (nextBrickRand() - 0.5) * 0.06,
-        (nextBrickRand() - 0.5) * 0.05,
+        (nextBrickRand() - 0.5) * 0.045,
+        baseRotY + (nextBrickRand() - 0.5) * 0.045,
+        (nextBrickRand() - 0.5) * 0.04,
       );
       dummyObj.updateMatrix();
 
@@ -521,25 +523,25 @@ export function buildLanternholdLevel(): LanternholdLevelData {
               : 0.78 + nextBrickRand() * 0.95;
           const remaining = usableSpan * 0.5 - cursor;
           const rawW = remaining < 1.0 ? remaining : Math.min(targetW, remaining);
-          const stoneW = rawW - gap;
+          const stoneW = rawW + overlap;
 
-          if (stoneW > 0.25) {
+          if (rawW > 0.25) {
             const centerAlong = cursor + rawW * 0.5;
             const splitDouble = rawW >= 0.7 && nextBrickRand() < 0.42;
             if (splitDouble) {
               const splitRatio = 0.42 + nextBrickRand() * 0.16;
-              const lowerH = rowH * splitRatio - gap;
-              const upperH = rowH * (1 - splitRatio) - gap;
-              pushStone(side, centerAlong, rowBottom + lowerH * 0.5 + gap * 0.5, stoneW, lowerH);
+              const lowerH = rowH * splitRatio + overlap;
+              const upperH = rowH * (1 - splitRatio) + overlap;
+              pushStone(side, centerAlong, rowBottom + rowH * splitRatio * 0.5, stoneW, lowerH);
               pushStone(
                 side,
                 centerAlong,
-                rowBottom + rowH * splitRatio + upperH * 0.5 + gap * 0.5,
+                rowBottom + rowH * (splitRatio + (1 - splitRatio) * 0.5),
                 stoneW,
                 upperH,
               );
             } else {
-              const stoneH = rowH - gap;
+              const stoneH = rowH + overlap;
               pushStone(side, centerAlong, rowBottom + rowH * 0.5, stoneW, stoneH);
             }
           }
