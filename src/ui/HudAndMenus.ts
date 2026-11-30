@@ -1,0 +1,446 @@
+import { PLAYER, SETTINGS_LIMITS } from '../config/balance';
+import type { UserSettings } from '../game/Settings';
+import { Minimap, type MinimapData } from './Minimap';
+
+export type ScreenMode = 'title' | 'playing' | 'paused' | 'lost' | 'won';
+
+export interface HudState {
+  health: number;
+  heatRatio: number;
+  overheated: boolean;
+  stars: number;
+  objectiveText: string;
+  interactPrompt: string | null;
+  interactLocked: boolean;
+}
+
+export interface UiCallbacks {
+  onPlay: () => void;
+  onRetryCheckpoint: () => void;
+  onRestart: () => void;
+  onSettingsChange: (settings: UserSettings) => void;
+}
+
+const HEAT_ARC_CIRCUMFERENCE = 2 * Math.PI * 16;
+
+export class HudAndMenus {
+  private readonly root: HTMLElement;
+  private readonly callbacks: UiCallbacks;
+  private settings: UserSettings;
+
+  private readonly hudEl: HTMLDivElement;
+  private readonly titleEl: HTMLDivElement;
+  private readonly pauseEl: HTMLDivElement;
+  private readonly lostEl: HTMLDivElement;
+  private readonly wonEl: HTMLDivElement;
+  private readonly damageFlashEl: HTMLDivElement;
+
+  private readonly objectiveEl: HTMLSpanElement;
+  private readonly starsEl: HTMLSpanElement;
+  private readonly wonStarsEl: HTMLSpanElement;
+  private readonly healthFillEl: HTMLDivElement;
+  private readonly healthTextEl: HTMLSpanElement;
+  private readonly heatFillEl: HTMLDivElement;
+  private readonly heatStatusEl: HTMLSpanElement;
+  private readonly heatArcEl: SVGCircleElement;
+  private readonly hitConfirmEl: HTMLDivElement;
+  private readonly starToastEl: HTMLDivElement;
+  private readonly eventToastEl: HTMLDivElement;
+  private readonly interactPromptEl: HTMLDivElement;
+  private readonly pauseCheckpointBtn: HTMLButtonElement;
+  private readonly lostCheckpointBtn: HTMLButtonElement;
+  private readonly lostRestartBtn: HTMLButtonElement;
+  private readonly minimap: Minimap;
+
+  private damageFlashAlpha = 0;
+  private hitConfirmTimer = 0;
+  private starToastTimer = 0;
+  private eventToastTimer = 0;
+
+  constructor(root: HTMLElement, initialSettings: UserSettings, callbacks: UiCallbacks) {
+    this.root = root;
+    this.settings = { ...initialSettings };
+    this.callbacks = callbacks;
+
+    this.root.innerHTML = '';
+
+    // 0. Translucent red damage flash layer (capped opacity)
+    this.damageFlashEl = document.createElement('div');
+    this.damageFlashEl.className = 'damage-flash';
+    this.root.appendChild(this.damageFlashEl);
+
+    // 1. In-game HUD
+    this.hudEl = document.createElement('div');
+    this.hudEl.className = 'hud hidden';
+    this.hudEl.innerHTML = `
+      <div class="hud-top">
+        <div class="objective-banner">
+          <span class="objective-dot"></span>
+          <span id="hud-objective">Defeat the monster in the central hub</span>
+        </div>
+        <div class="stars-badge">
+          <span class="star-icon">★</span>
+          <span id="hud-stars">0</span>
+        </div>
+      </div>
+
+      <div id="event-toast" class="event-toast hidden"></div>
+      <div id="star-toast" class="star-toast hidden">+1 ★</div>
+
+      <div class="crosshair" aria-hidden="true">
+        <svg class="heat-ring" viewBox="0 0 40 40" width="40" height="40">
+          <circle class="heat-ring-bg" cx="20" cy="20" r="16" />
+          <circle
+            id="crosshair-heat-arc"
+            class="heat-ring-fill"
+            cx="20"
+            cy="20"
+            r="16"
+            stroke-dasharray="${HEAT_ARC_CIRCUMFERENCE.toFixed(2)}"
+            stroke-dashoffset="${HEAT_ARC_CIRCUMFERENCE.toFixed(2)}"
+          />
+        </svg>
+        <div id="crosshair-hit" class="crosshair-hit"></div>
+        <span class="crosshair-dot"></span>
+      </div>
+
+      <div id="interact-prompt" class="interact-prompt hidden"></div>
+
+      <div class="hud-bottom">
+        <div class="hud-panel">
+          <div class="hud-label">
+            <span>HEALTH</span>
+            <span id="hud-health-text">${PLAYER.maxHealth} / ${PLAYER.maxHealth}</span>
+          </div>
+          <div class="bar-track">
+            <div id="hud-health-fill" class="bar-fill bar-health" style="width: 100%"></div>
+          </div>
+        </div>
+        <div class="hud-panel hud-panel-right">
+          <div class="hud-label">
+            <span>LANTERN RIFLE</span>
+            <span id="hud-heat-status">READY</span>
+          </div>
+          <div class="bar-track">
+            <div id="hud-heat-fill" class="bar-fill bar-heat" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+    `;
+    this.root.appendChild(this.hudEl);
+
+    this.objectiveEl = this.hudEl.querySelector('#hud-objective') as HTMLSpanElement;
+    this.starsEl = this.hudEl.querySelector('#hud-stars') as HTMLSpanElement;
+    this.healthFillEl = this.hudEl.querySelector('#hud-health-fill') as HTMLDivElement;
+    this.healthTextEl = this.hudEl.querySelector('#hud-health-text') as HTMLSpanElement;
+    this.heatFillEl = this.hudEl.querySelector('#hud-heat-fill') as HTMLDivElement;
+    this.heatStatusEl = this.hudEl.querySelector('#hud-heat-status') as HTMLSpanElement;
+    this.heatArcEl = this.hudEl.querySelector('#crosshair-heat-arc') as SVGCircleElement;
+    this.hitConfirmEl = this.hudEl.querySelector('#crosshair-hit') as HTMLDivElement;
+    this.starToastEl = this.hudEl.querySelector('#star-toast') as HTMLDivElement;
+    this.eventToastEl = this.hudEl.querySelector('#event-toast') as HTMLDivElement;
+    this.interactPromptEl = this.hudEl.querySelector('#interact-prompt') as HTMLDivElement;
+
+    this.minimap = new Minimap();
+    this.hudEl.appendChild(this.minimap.container);
+
+    // 2. Title screen
+    this.titleEl = document.createElement('div');
+    this.titleEl.className = 'overlay-screen';
+    this.titleEl.innerHTML = `
+      <div class="menu-card">
+        <p class="eyebrow">A 3D FORTRESS ADVENTURE</p>
+        <h1 class="game-title">LANTERNHOLD</h1>
+        <p class="subtitle">
+          Defeat the monsters guarding the Blue Cistern and Amber Forge seals, unlock the Vault,
+          free Princess Mara, and escape through the fortress gate!
+        </p>
+        <div class="controls-grid">
+          <div><kbd>W A S D</kbd> Move</div>
+          <div><kbd>Shift</kbd> Sprint</div>
+          <div><kbd>Click / Space</kbd> Fire</div>
+          <div><kbd>E</kbd> Activate / Rescue</div>
+          <div><kbd>M</kbd> Toggle Map</div>
+          <div><kbd>Esc</kbd> Pause &amp; Settings</div>
+        </div>
+        <div class="button-row">
+          <button id="btn-start" class="btn btn-primary" type="button">Enter Lanternhold</button>
+        </div>
+      </div>
+    `;
+    this.root.appendChild(this.titleEl);
+
+    // 3. Pause + Settings screen
+    this.pauseEl = document.createElement('div');
+    this.pauseEl.className = 'overlay-screen hidden';
+    this.pauseEl.innerHTML = `
+      <div class="menu-card">
+        <p class="eyebrow">PAUSED</p>
+        <h2 class="menu-heading">Take a Breather</h2>
+        <div class="settings-list">
+          <label class="setting-row">
+            <span>Field of View (<strong id="val-fov">${this.settings.fov}°</strong>)</span>
+            <input id="inp-fov" type="range"
+              min="${SETTINGS_LIMITS.fov.min}"
+              max="${SETTINGS_LIMITS.fov.max}"
+              step="${SETTINGS_LIMITS.fov.step}"
+              value="${this.settings.fov}" />
+          </label>
+          <label class="setting-row">
+            <span>Mouse Sensitivity (<strong id="val-sens">${this.settings.sensitivity.toFixed(2)}×</strong>)</span>
+            <input id="inp-sens" type="range"
+              min="${SETTINGS_LIMITS.sensitivity.min}"
+              max="${SETTINGS_LIMITS.sensitivity.max}"
+              step="${SETTINGS_LIMITS.sensitivity.step}"
+              value="${this.settings.sensitivity}" />
+          </label>
+          <label class="setting-row">
+            <span>Master Volume (<strong id="val-vol">${Math.round(this.settings.volume * 100)}%</strong>)</span>
+            <input id="inp-vol" type="range"
+              min="${SETTINGS_LIMITS.volume.min}"
+              max="${SETTINGS_LIMITS.volume.max}"
+              step="${SETTINGS_LIMITS.volume.step}"
+              value="${this.settings.volume}" />
+          </label>
+          <label class="setting-toggle">
+            <input id="inp-shake" type="checkbox" ${this.settings.cameraShake ? 'checked' : ''} />
+            <span>Enable camera shake effects</span>
+          </label>
+          <label class="setting-toggle">
+            <input id="inp-motion" type="checkbox" ${this.settings.motionEffects ? 'checked' : ''} />
+            <span>Enable walking camera bob &amp; rifle sway</span>
+          </label>
+        </div>
+        <div class="button-row">
+          <button id="btn-resume" class="btn btn-primary" type="button">Resume</button>
+          <button id="btn-pause-checkpoint" class="btn btn-secondary hidden" type="button">Retry Checkpoint</button>
+          <button id="btn-restart" class="btn btn-secondary" type="button">Restart Full Run</button>
+        </div>
+      </div>
+    `;
+    this.root.appendChild(this.pauseEl);
+
+    // 4. Try Again (defeat) screen
+    this.lostEl = document.createElement('div');
+    this.lostEl.className = 'overlay-screen overlay-lost hidden';
+    this.lostEl.innerHTML = `
+      <div class="menu-card">
+        <p class="eyebrow">DEFEATED</p>
+        <h2 class="menu-heading">Try Again!</h2>
+        <p class="subtitle">
+          Watch for each monster's windup telegraph, use pillars for cover against Spitter orbs,
+          and grab a green medkit whenever your health runs low.
+        </p>
+        <div class="button-row">
+          <button id="btn-lost-checkpoint" class="btn btn-primary hidden" type="button">Retry Vault Checkpoint</button>
+          <button id="btn-retry" class="btn btn-primary" type="button">Restart Full Run</button>
+        </div>
+      </div>
+    `;
+    this.root.appendChild(this.lostEl);
+    this.pauseCheckpointBtn = this.pauseEl.querySelector('#btn-pause-checkpoint') as HTMLButtonElement;
+    this.lostCheckpointBtn = this.lostEl.querySelector('#btn-lost-checkpoint') as HTMLButtonElement;
+    this.lostRestartBtn = this.lostEl.querySelector('#btn-retry') as HTMLButtonElement;
+
+    // 5. Victory screen
+    this.wonEl = document.createElement('div');
+    this.wonEl.className = 'overlay-screen overlay-won hidden';
+    this.wonEl.innerHTML = `
+      <div class="menu-card menu-card-victory">
+        <p class="eyebrow">VICTORY!</p>
+        <h2 class="game-title">Princess Mara Is Free!</h2>
+        <p class="subtitle">
+          You unlocked both magic seals, defeated the Vault Guardian, and escaped Lanternhold
+          together with Princess Mara under the open sky!
+        </p>
+        <div class="victory-stars">
+          <span class="star-icon">★</span>
+          <span id="won-stars-count">0</span>
+          <span class="victory-stars-label">Stars Earned</span>
+        </div>
+        <div class="button-row">
+          <button id="btn-play-again" class="btn btn-primary" type="button">Play Again</button>
+        </div>
+      </div>
+    `;
+    this.root.appendChild(this.wonEl);
+    this.wonStarsEl = this.wonEl.querySelector('#won-stars-count') as HTMLSpanElement;
+
+    this.bindControls();
+  }
+
+  private bindControls(): void {
+    const startBtn = this.titleEl.querySelector('#btn-start') as HTMLButtonElement;
+    startBtn.addEventListener('click', () => this.callbacks.onPlay());
+
+    const resumeBtn = this.pauseEl.querySelector('#btn-resume') as HTMLButtonElement;
+    resumeBtn.addEventListener('click', () => this.callbacks.onPlay());
+
+    const restartBtn = this.pauseEl.querySelector('#btn-restart') as HTMLButtonElement;
+    restartBtn.addEventListener('click', () => this.callbacks.onRestart());
+
+    this.pauseCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint());
+    this.lostCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint());
+
+    const retryBtn = this.lostEl.querySelector('#btn-retry') as HTMLButtonElement;
+    retryBtn.addEventListener('click', () => this.callbacks.onRestart());
+
+    const playAgainBtn = this.wonEl.querySelector('#btn-play-again') as HTMLButtonElement;
+    playAgainBtn.addEventListener('click', () => this.callbacks.onRestart());
+
+    const fovInput = this.pauseEl.querySelector('#inp-fov') as HTMLInputElement;
+    const fovVal = this.pauseEl.querySelector('#val-fov') as HTMLElement;
+    fovInput.addEventListener('input', () => {
+      this.settings = { ...this.settings, fov: Number(fovInput.value) };
+      fovVal.textContent = `${this.settings.fov}°`;
+      this.callbacks.onSettingsChange(this.settings);
+    });
+
+    const sensInput = this.pauseEl.querySelector('#inp-sens') as HTMLInputElement;
+    const sensVal = this.pauseEl.querySelector('#val-sens') as HTMLElement;
+    sensInput.addEventListener('input', () => {
+      this.settings = { ...this.settings, sensitivity: Number(sensInput.value) };
+      sensVal.textContent = `${this.settings.sensitivity.toFixed(2)}×`;
+      this.callbacks.onSettingsChange(this.settings);
+    });
+
+    const volInput = this.pauseEl.querySelector('#inp-vol') as HTMLInputElement;
+    const volVal = this.pauseEl.querySelector('#val-vol') as HTMLElement;
+    volInput.addEventListener('input', () => {
+      this.settings = { ...this.settings, volume: Number(volInput.value) };
+      volVal.textContent = `${Math.round(this.settings.volume * 100)}%`;
+      this.callbacks.onSettingsChange(this.settings);
+    });
+
+    const shakeInput = this.pauseEl.querySelector('#inp-shake') as HTMLInputElement;
+    shakeInput.addEventListener('change', () => {
+      this.settings = { ...this.settings, cameraShake: shakeInput.checked };
+      this.callbacks.onSettingsChange(this.settings);
+    });
+
+    const motionInput = this.pauseEl.querySelector('#inp-motion') as HTMLInputElement;
+    motionInput.addEventListener('change', () => {
+      this.settings = { ...this.settings, motionEffects: motionInput.checked };
+      this.callbacks.onSettingsChange(this.settings);
+    });
+  }
+
+  public setCheckpointAvailable(available: boolean): void {
+    this.pauseCheckpointBtn.classList.toggle('hidden', !available);
+    this.lostCheckpointBtn.classList.toggle('hidden', !available);
+    this.lostRestartBtn.classList.toggle('btn-primary', !available);
+    this.lostRestartBtn.classList.toggle('btn-secondary', available);
+  }
+
+  public setMode(mode: ScreenMode, victoryStars?: number): void {
+    this.titleEl.classList.toggle('hidden', mode !== 'title');
+    this.pauseEl.classList.toggle('hidden', mode !== 'paused');
+    this.lostEl.classList.toggle('hidden', mode !== 'lost');
+    this.wonEl.classList.toggle('hidden', mode !== 'won');
+    this.hudEl.classList.toggle('hidden', mode !== 'playing');
+    if (mode === 'won' && victoryStars !== undefined) {
+      this.wonStarsEl.textContent = String(victoryStars);
+    }
+  }
+
+  public triggerDamageFlash(): void {
+    this.damageFlashAlpha = 0.36;
+    this.damageFlashEl.style.opacity = String(this.damageFlashAlpha);
+  }
+
+  public triggerHitConfirm(): void {
+    this.hitConfirmTimer = 0.11;
+    this.hitConfirmEl.classList.add('active');
+  }
+
+  public showStarToast(starsEarned: number): void {
+    this.starToastEl.textContent = `+${starsEarned} ★`;
+    this.starToastEl.classList.remove('hidden');
+    this.starToastTimer = 1.15;
+  }
+
+  public showEventToast(message: string): void {
+    this.eventToastEl.textContent = message;
+    this.eventToastEl.classList.remove('hidden');
+    this.eventToastTimer = 2.8;
+  }
+
+  public clearTransientFeedback(): void {
+    this.damageFlashAlpha = 0;
+    this.damageFlashEl.style.opacity = '0';
+    this.hitConfirmTimer = 0;
+    this.hitConfirmEl.classList.remove('active');
+    this.starToastTimer = 0;
+    this.starToastEl.classList.add('hidden');
+    this.eventToastTimer = 0;
+    this.eventToastEl.classList.add('hidden');
+    this.interactPromptEl.classList.add('hidden');
+  }
+
+  public stepEffects(dt: number): void {
+    if (this.damageFlashAlpha > 0) {
+      this.damageFlashAlpha = Math.max(0, this.damageFlashAlpha - dt * 1.15);
+      this.damageFlashEl.style.opacity = this.damageFlashAlpha.toFixed(3);
+    }
+
+    if (this.hitConfirmTimer > 0) {
+      this.hitConfirmTimer = Math.max(0, this.hitConfirmTimer - dt);
+      if (this.hitConfirmTimer === 0) {
+        this.hitConfirmEl.classList.remove('active');
+      }
+    }
+
+    if (this.starToastTimer > 0) {
+      this.starToastTimer = Math.max(0, this.starToastTimer - dt);
+      if (this.starToastTimer === 0) {
+        this.starToastEl.classList.add('hidden');
+      }
+    }
+
+    if (this.eventToastTimer > 0) {
+      this.eventToastTimer = Math.max(0, this.eventToastTimer - dt);
+      if (this.eventToastTimer === 0) {
+        this.eventToastEl.classList.add('hidden');
+      }
+    }
+  }
+
+  public toggleMinimap(): void {
+    this.minimap.toggle();
+  }
+
+  public updateMinimap(data: MinimapData): void {
+    this.minimap.render(data);
+  }
+
+  public updateHud(state: HudState): void {
+    const hpPct = Math.max(0, Math.min(100, (state.health / PLAYER.maxHealth) * 100));
+    this.healthFillEl.style.width = `${hpPct}%`;
+    this.healthTextEl.textContent = `${Math.ceil(state.health)} / ${PLAYER.maxHealth}`;
+
+    const heatPct = Math.max(0, Math.min(100, state.heatRatio * 100));
+    this.heatFillEl.style.width = `${heatPct}%`;
+    this.heatFillEl.classList.toggle('overheated', state.overheated);
+    this.heatStatusEl.textContent = state.overheated
+      ? 'COOLING...'
+      : heatPct > 65
+        ? 'HOT!'
+        : 'READY';
+    this.heatStatusEl.classList.toggle('status-hot', state.overheated || heatPct > 65);
+
+    const dashOffset = HEAT_ARC_CIRCUMFERENCE * (1 - state.heatRatio);
+    this.heatArcEl.style.strokeDashoffset = dashOffset.toFixed(2);
+    this.heatArcEl.classList.toggle('overheated', state.overheated);
+
+    this.starsEl.textContent = String(state.stars);
+    this.objectiveEl.textContent = state.objectiveText;
+
+    if (state.interactPrompt) {
+      this.interactPromptEl.textContent = state.interactPrompt;
+      this.interactPromptEl.classList.toggle('locked', state.interactLocked);
+      this.interactPromptEl.classList.remove('hidden');
+    } else {
+      this.interactPromptEl.classList.add('hidden');
+    }
+  }
+}

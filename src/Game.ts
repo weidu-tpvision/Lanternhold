@@ -1,0 +1,735 @@
+import * as THREE from 'three';
+import { SoundEngine } from './audio/SoundEngine';
+import { INTERACT, MEDKIT, RIFLE, SIMULATION, SPITTER } from './config/balance';
+import { Prowler, Spitter, type Enemy } from './entities/Enemy';
+import type { InteractTarget } from './entities/Interactables';
+import { Player, type MovementInput } from './entities/Player';
+import type { EncounterId } from './game/Encounter';
+import { RunState, type SealId } from './game/RunState';
+import { loadSettings, saveSettings, type UserSettings } from './game/Settings';
+import {
+  buildLanternholdLevel,
+  type LanternholdLevelData,
+  type LevelEnemySpec,
+} from './level/LanternholdLevel';
+import { rayVsCylinderY, raycastWorld } from './physics/raycast';
+import { HudAndMenus, type ScreenMode } from './ui/HudAndMenus';
+import { EffectsManager, MedkitPickup, OrbProjectile } from './vfx/Effects';
+
+export class Game {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly player: Player;
+  private readonly ui: HudAndMenus;
+  private readonly sound: SoundEngine;
+  private readonly effects: EffectsManager;
+
+  private level!: LanternholdLevelData;
+  private runState!: RunState;
+  private enemies: Enemy[] = [];
+  private enemyEncounterMap = new Map<string, EncounterId>();
+  private orbs: OrbProjectile[] = [];
+  private medkits: MedkitPickup[] = [];
+  private escapeSpawned = false;
+
+  private settings: UserSettings;
+  private mode: ScreenMode = 'title';
+  private accumulator = 0;
+  private lastTimestamp = 0;
+  private rafId = 0;
+
+  private readonly keysDown = new Set<string>();
+  private fireHeld = false;
+  private interactRequested = false;
+
+  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
+    this.canvas = canvas;
+    this.settings = loadSettings();
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.autoClear = false;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x1f222c);
+    this.scene.fog = new THREE.FogExp2(0x1f222c, 0.018);
+
+    this.sound = new SoundEngine();
+    this.sound.setVolume(this.settings.volume);
+
+    this.effects = new EffectsManager(this.scene);
+
+    this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
+    this.scene.add(this.player.camera);
+
+    this.ui = new HudAndMenus(uiRoot, this.settings, {
+      onPlay: () => this.startOrResume(),
+      onRetryCheckpoint: () => this.retryFromCheckpoint(),
+      onRestart: () => this.restartRun(),
+      onSettingsChange: (next) => this.updateSettings(next),
+    });
+    this.ui.setMode('title');
+
+    this.rebuildRun();
+    this.bindEvents();
+  }
+
+  public start(): void {
+    this.lastTimestamp = performance.now();
+    this.rafId = window.requestAnimationFrame((t) => this.loop(t));
+  }
+
+  public dispose(): void {
+    window.cancelAnimationFrame(this.rafId);
+    this.clearRunScene();
+    this.renderer.dispose();
+  }
+
+  private clearRunScene(): void {
+    if (this.level) {
+      this.scene.remove(this.level.group);
+    }
+    for (const enemy of this.enemies) {
+      this.scene.remove(enemy.group);
+    }
+    this.enemies = [];
+    this.enemyEncounterMap.clear();
+
+    for (const orb of this.orbs) {
+      orb.dispose(this.scene);
+    }
+    this.orbs = [];
+
+    for (const kit of this.medkits) {
+      this.scene.remove(kit.group);
+    }
+    this.medkits = [];
+
+    this.effects.clear();
+  }
+
+  private spawnEnemyFromSpec(spec: LevelEnemySpec): void {
+    const enemy: Enemy =
+      spec.kind === 'prowler'
+        ? new Prowler(spec.id, spec.x, spec.z, {
+            maxHealth: spec.maxHealth,
+            scale: spec.scale,
+            stars: spec.stars,
+            zone: spec.zone,
+            patrolPoints: spec.patrolPoints,
+          })
+        : new Spitter(spec.id, spec.x, spec.z, {
+            zone: spec.zone,
+            patrolPoints: spec.patrolPoints,
+          });
+    this.enemies.push(enemy);
+    this.enemyEncounterMap.set(spec.id, spec.encounterId);
+    this.scene.add(enemy.group);
+  }
+
+  private rebuildRun(): void {
+    this.clearRunScene();
+    this.escapeSpawned = false;
+    this.interactRequested = false;
+
+    this.level = buildLanternholdLevel();
+    this.scene.add(this.level.group);
+
+    // Pre-register every encounter's enemy IDs (including escape enemies before spawning!)
+    const encounterIds: Record<EncounterId, string[]> = {
+      hub: [],
+      cistern: [],
+      forge: [],
+      vault: [],
+      escape: [],
+    };
+    for (const spec of this.level.enemySpecs) {
+      encounterIds[spec.encounterId].push(spec.id);
+    }
+    this.runState = new RunState(encounterIds);
+
+    for (const spec of this.level.enemySpecs) {
+      if (!spec.spawnOnEscape) {
+        this.spawnEnemyFromSpec(spec);
+      }
+    }
+
+    for (const kitSpec of this.level.medkitSpawns) {
+      const kit = new MedkitPickup(kitSpec.x, kitSpec.z);
+      this.medkits.push(kit);
+      this.scene.add(kit.group);
+    }
+
+    this.ui.setCheckpointAvailable(false);
+    this.player.reset(this.level.spawn.x, this.level.spawn.z, this.level.spawn.yaw);
+  }
+
+  private rebuildFromVaultCheckpoint(): void {
+    if (!this.runState.restoreVaultCheckpoint()) {
+      this.rebuildRun();
+      return;
+    }
+
+    this.clearRunScene();
+    this.escapeSpawned = false;
+    this.interactRequested = false;
+
+    this.level = buildLanternholdLevel();
+    this.scene.add(this.level.group);
+
+    // Pre-vault doors open instantly and both seal sockets lit
+    this.level.doors.cisternEntry.setOpen(true, true);
+    this.level.doors.forgeEntry.setOpen(true, true);
+    this.level.doors.vault.setOpen(true, true);
+    this.level.vaultSockets.blueMat.emissiveIntensity = 2.4;
+    this.level.vaultSockets.amberMat.emissiveIntensity = 2.4;
+
+    // Spawn only the Vault encounter (pre-vault cleared, escape inactive until Mara freed)
+    for (const spec of this.level.enemySpecs) {
+      if (spec.encounterId === 'vault') {
+        this.spawnEnemyFromSpec(spec);
+      }
+    }
+
+    // Disable pre-vault pickups; keep Vault entry medkit available
+    for (const kitSpec of this.level.medkitSpawns) {
+      if (!kitSpec.preVault) {
+        const kit = new MedkitPickup(kitSpec.x, kitSpec.z);
+        this.medkits.push(kit);
+        this.scene.add(kit.group);
+      }
+    }
+
+    this.ui.setCheckpointAvailable(true);
+    this.player.reset(
+      this.level.checkpointSpawn.x,
+      this.level.checkpointSpawn.z,
+      this.level.checkpointSpawn.yaw,
+    );
+  }
+
+  private bindEvents(): void {
+    window.addEventListener('resize', () => {
+      this.player.setAspect(window.innerWidth / window.innerHeight);
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.addEventListener('keydown', (event) => {
+      if (event.code === 'Escape' && this.mode === 'playing') {
+        this.pauseGame();
+        return;
+      }
+      if (event.code === 'Space' && this.mode === 'playing') {
+        event.preventDefault();
+      }
+      if (event.code === 'KeyE' && !event.repeat && this.mode === 'playing') {
+        this.interactRequested = true;
+      }
+      if (event.code === 'KeyM' && !event.repeat && this.mode === 'playing') {
+        this.ui.toggleMinimap();
+      }
+      this.keysDown.add(event.code);
+    });
+
+    window.addEventListener('keyup', (event) => {
+      this.keysDown.delete(event.code);
+    });
+
+    window.addEventListener('mousedown', (event) => {
+      if (event.button !== 0) return;
+      if (this.mode !== 'playing' || document.pointerLockElement !== this.canvas) {
+        return;
+      }
+      this.fireHeld = true;
+    });
+
+    window.addEventListener('mouseup', (event) => {
+      if (event.button === 0) {
+        this.fireHeld = false;
+      }
+    });
+
+    window.addEventListener('blur', () => {
+      this.keysDown.clear();
+      this.fireHeld = false;
+      this.interactRequested = false;
+      if (this.mode === 'playing') {
+        this.pauseGame();
+      }
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      const locked = document.pointerLockElement === this.canvas;
+      if (!locked) {
+        this.fireHeld = false;
+        this.interactRequested = false;
+        if (this.mode === 'playing') {
+          this.pauseGame();
+        }
+      }
+    });
+
+    document.addEventListener('mousemove', (event) => {
+      if (this.mode !== 'playing') return;
+      if (document.pointerLockElement !== this.canvas) return;
+      const dx = Math.max(-180, Math.min(180, event.movementX));
+      const dy = Math.max(-180, Math.min(180, event.movementY));
+      this.player.applyLookDelta(dx, dy, this.settings.sensitivity);
+    });
+  }
+
+  private startOrResume(): void {
+    this.sound.unlock();
+    this.keysDown.clear();
+    this.fireHeld = false;
+    this.interactRequested = false;
+    this.mode = 'playing';
+    this.ui.setMode('playing');
+    this.requestPointerLockSafe();
+  }
+
+  private pauseGame(): void {
+    this.keysDown.clear();
+    this.fireHeld = false;
+    this.interactRequested = false;
+    this.mode = 'paused';
+    this.ui.setMode('paused');
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock();
+    }
+  }
+
+  private triggerDefeat(): void {
+    this.runState.markLost();
+    this.keysDown.clear();
+    this.fireHeld = false;
+    this.interactRequested = false;
+    this.mode = 'lost';
+    this.ui.setMode('lost');
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock();
+    }
+  }
+
+  private triggerVictory(): void {
+    this.keysDown.clear();
+    this.fireHeld = false;
+    this.interactRequested = false;
+    this.sound.playVictoryFanfare();
+    this.level.mara.placeOutsideForVictory(-19.2, 0);
+    // Frame the outdoor courtyard showing Princess Mara outside under the open sky
+    this.player.camera.position.set(-15.6, 1.65, 0.7);
+    this.player.camera.lookAt(-19.2, 1.2, 0);
+    this.mode = 'won';
+    this.ui.setMode('won', this.runState.stars);
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock();
+    }
+  }
+
+  private restartRun(): void {
+    this.ui.clearTransientFeedback();
+    this.rebuildRun();
+    this.startOrResume();
+  }
+
+  private retryFromCheckpoint(): void {
+    this.ui.clearTransientFeedback();
+    this.rebuildFromVaultCheckpoint();
+    this.startOrResume();
+    this.ui.showEventToast('Retrying from Vault Checkpoint');
+  }
+
+  private updateSettings(next: UserSettings): void {
+    this.settings = next;
+    saveSettings(next);
+    this.player.applySettings(next);
+    this.sound.setVolume(next.volume);
+  }
+
+  private requestPointerLockSafe(): void {
+    try {
+      const result = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+      if (result && typeof result.catch === 'function') {
+        result.catch(() => {
+          // Ignore browser pointer lock rejection
+        });
+      }
+    } catch {
+      // Ignore if pointer lock unavailable
+    }
+  }
+
+  private readMovementInput(): MovementInput {
+    return {
+      forward: this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp'),
+      backward: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown'),
+      left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft'),
+      right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight'),
+      sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),
+      firing: this.fireHeld || this.keysDown.has('Space'),
+    };
+  }
+
+  private findLookedAtInteractable(): { target: InteractTarget; prompt: string; locked: boolean } | null {
+    const { origin, dir } = this.player.getLookRay();
+    const wallOccluders = this.level.colliders.filter(
+      (c) => c.id !== 'mara-cell' && !c.id?.startsWith('seal-'),
+    );
+    const worldHit = raycastWorld(origin, dir, wallOccluders, INTERACT.maxRange);
+    let nearestDist = worldHit.distance;
+    let bestTarget: InteractTarget | null = null;
+
+    const candidates: InteractTarget[] = [
+      this.level.seals.blue.getInteractTarget(),
+      this.level.seals.amber.getInteractTarget(),
+    ];
+    if (!this.runState.maraFreed) {
+      candidates.push(this.level.mara.getInteractTarget());
+    }
+
+    for (const cand of candidates) {
+      const t = rayVsCylinderY(origin, dir, cand.hurtbox, nearestDist);
+      if (t !== null && t < nearestDist) {
+        nearestDist = t;
+        bestTarget = cand;
+      }
+    }
+
+    if (!bestTarget) return null;
+
+    if (bestTarget.kind === 'seal' && bestTarget.sealId) {
+      const sealId: SealId = bestTarget.sealId;
+      const label = sealId === 'blue' ? 'Blue Seal' : 'Amber Seal';
+      if (this.runState.activatedSeals.has(sealId)) {
+        return { target: bestTarget, prompt: `${label} is already active`, locked: true };
+      }
+      if (!this.runState.isSealUnlocked(sealId)) {
+        return {
+          target: bestTarget,
+          prompt: `Defeat the monsters to activate the ${sealId} seal.`,
+          locked: true,
+        };
+      }
+      return { target: bestTarget, prompt: `Press E to activate the ${label}`, locked: false };
+    }
+
+    // Mara's cell
+    if (!this.runState.isMaraCellUnlocked()) {
+      return {
+        target: bestTarget,
+        prompt: 'Defeat the Vault Guardian to free Princess Mara.',
+        locked: true,
+      };
+    }
+    return { target: bestTarget, prompt: 'Press E to free Princess Mara', locked: false };
+  }
+
+  private handleInteract(): void {
+    const looked = this.findLookedAtInteractable();
+    if (!looked) return;
+
+    if (looked.locked) {
+      this.sound.playLockedBuzz();
+      return;
+    }
+
+    if (looked.target.kind === 'seal' && looked.target.sealId) {
+      const sealId = looked.target.sealId;
+      const res = this.runState.tryActivateSeal(sealId);
+      if (res.activated) {
+        this.sound.playSealActivate();
+        if (sealId === 'blue') {
+          this.level.vaultSockets.blueMat.emissiveIntensity = 2.4;
+        } else {
+          this.level.vaultSockets.amberMat.emissiveIntensity = 2.4;
+        }
+        if (res.events.vaultOpened) {
+          this.level.doors.vault.setOpen(true);
+          this.sound.playDoorOpen();
+          this.ui.showEventToast('Both seals active — the Vault Gate is open!');
+        } else {
+          const name = sealId === 'blue' ? 'Blue' : 'Amber';
+          this.ui.showEventToast(`${name} Seal activated!`);
+        }
+      }
+      return;
+    }
+
+    if (looked.target.kind === 'mara_cell') {
+      const res = this.runState.tryFreeMara();
+      if (res.freed) {
+        this.level.mara.setFreed();
+        this.level.doors.service.setOpen(true);
+        this.sound.playMaraFreed();
+        this.sound.playDoorOpen();
+        this.ui.showEventToast('Princess Mara is free! Follow her lanterns!');
+
+        if (!this.escapeSpawned) {
+          this.escapeSpawned = true;
+          for (const spec of this.level.enemySpecs) {
+            if (spec.spawnOnEscape) {
+              this.spawnEnemyFromSpec(spec);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private resolvePlayerShot(): void {
+    const { origin, dir } = this.player.getLookRay();
+    const worldHit = raycastWorld(origin, dir, this.level.colliders, RIFLE.maxRange);
+    let nearestDist = worldHit.distance;
+    let hitEnemy: Enemy | null = null;
+
+    for (const enemy of this.enemies) {
+      if (!enemy.isAlive) continue;
+      const t = rayVsCylinderY(origin, dir, enemy.getHurtbox(), nearestDist);
+      if (t !== null && t < nearestDist) {
+        nearestDist = t;
+        hitEnemy = enemy;
+      }
+    }
+
+    const impactPoint = new THREE.Vector3(
+      origin.x + dir.x * nearestDist,
+      origin.y + dir.y * nearestDist,
+      origin.z + dir.z * nearestDist,
+    );
+
+    const muzzlePos = this.player.getMuzzleWorldPosition();
+    if (nearestDist > 0.85) {
+      this.effects.spawnBoltTracer(muzzlePos, impactPoint);
+    }
+    this.sound.playRifleShot();
+
+    if (hitEnemy) {
+      this.effects.spawnImpactSparks(impactPoint, 0xffe082, 8);
+      this.ui.triggerHitConfirm();
+      this.sound.playHitConfirm();
+
+      const dmgRes = hitEnemy.applyDamage(RIFLE.damage, this.player.x, this.player.z);
+      if (dmgRes.defeatedNow) {
+        const encId = this.enemyEncounterMap.get(hitEnemy.id);
+        if (encId) {
+          const runRes = this.runState.recordEnemyDefeated(encId, hitEnemy.id, dmgRes.stars);
+          if (runRes.starsAdded > 0) {
+            this.sound.playEnemyDefeat();
+            this.ui.showStarToast(runRes.starsAdded);
+          }
+          if (runRes.events.encounterCleared === 'hub') {
+            this.level.doors.cisternEntry.setOpen(true);
+            this.level.doors.forgeEntry.setOpen(true);
+            this.sound.playDoorOpen();
+            this.ui.showEventToast('Wing doors opened — explore Cistern or Forge!');
+          } else if (runRes.events.encounterCleared === 'cistern') {
+            this.ui.showEventToast('Cistern cleared — activate the Blue Seal!');
+          } else if (runRes.events.encounterCleared === 'forge') {
+            this.ui.showEventToast('Forge cleared — activate the Amber Seal!');
+          } else if (runRes.events.encounterCleared === 'vault') {
+            this.ui.showEventToast('Guardian defeated — free Princess Mara!');
+          }
+          if (runRes.events.exitOpened) {
+            this.level.doors.exit.setOpen(true);
+            this.sound.playDoorOpen();
+            this.ui.showEventToast('Exit gate opened — run outside with Mara!');
+          }
+        }
+      }
+    } else if (worldHit.hitWorld) {
+      this.effects.spawnImpactSparks(impactPoint, 0xffb84d, 5);
+    }
+  }
+
+  private stepSimulation(dt: number, input: MovementInput): void {
+    const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings);
+    if (weaponRes.fired) {
+      this.resolvePlayerShot();
+    }
+    if (weaponRes.triggeredOverheat) {
+      this.sound.playOverheat();
+    }
+    if (weaponRes.overheatCleared) {
+      this.sound.playCooled();
+    }
+
+    if (this.interactRequested) {
+      this.interactRequested = false;
+      this.handleInteract();
+    }
+
+    // Arm Vault entrance checkpoint once when crossing into the Vault
+    if (this.player.z <= this.level.vaultThresholdZ && this.runState.armVaultCheckpoint()) {
+      this.sound.playCheckpoint();
+      this.ui.setCheckpointAvailable(true);
+      this.ui.showEventToast('Checkpoint reached: Vault Entrance');
+    }
+
+    // Collect damage events for this physics step so a valid escape resolves BEFORE damage
+    let pendingDamage = 0;
+
+    // Step medkits
+    for (const kit of this.medkits) {
+      if (kit.step(dt, this.player.x, this.player.z, this.player.health)) {
+        const healed = this.player.heal(MEDKIT.healAmount);
+        if (healed > 0) {
+          this.sound.playMedkit();
+        }
+      }
+    }
+
+    // Step doors, seals, and Mara
+    for (const door of Object.values(this.level.doors)) {
+      door.step(dt);
+    }
+    this.level.seals.blue.step(
+      dt,
+      this.runState.isSealUnlocked('blue'),
+      this.runState.activatedSeals.has('blue'),
+    );
+    this.level.seals.amber.step(
+      dt,
+      this.runState.isSealUnlocked('amber'),
+      this.runState.activatedSeals.has('amber'),
+    );
+    this.level.mara.step(dt);
+
+    // Step enemies
+    for (const enemy of this.enemies) {
+      enemy.step({
+        dt,
+        playerX: this.player.x,
+        playerZ: this.player.z,
+        playerAlive: this.player.isAlive,
+        colliders: this.level.colliders,
+        navGrid: this.level.navGrid,
+        onMeleeHitPlayer: (dmg) => {
+          pendingDamage += dmg;
+        },
+        onSpawnOrb: (x, y, z, dx, dz) => {
+          const orb = new OrbProjectile(x, y, z, dx, dz);
+          this.orbs.push(orb);
+          this.scene.add(orb.mesh);
+        },
+        onProwlerWindup: () => this.sound.playProwlerWindup(),
+        onProwlerSwing: () => this.sound.playProwlerSwing(),
+        onSpitterWindup: () => this.sound.playSpitterWindup(),
+        onSpitterFire: () => this.sound.playSpitterFire(),
+      });
+    }
+
+    // Step Spitter orbs
+    for (let i = this.orbs.length - 1; i >= 0; i--) {
+      const orb = this.orbs[i];
+      const hit = orb.step(dt, this.level.colliders, this.player.x, this.player.z);
+      if (hit === 'player') {
+        this.effects.spawnImpactSparks(new THREE.Vector3(orb.x, orb.y, orb.z), 0xff70d9, 7);
+        pendingDamage += SPITTER.orbDamage;
+      } else if (hit === 'wall') {
+        this.effects.spawnImpactSparks(new THREE.Vector3(orb.x, orb.y, orb.z), 0xff70d9, 5);
+      }
+      if (!orb.alive) {
+        orb.dispose(this.scene);
+        this.orbs.splice(i, 1);
+      }
+    }
+
+    // Resolve valid exit crossing BEFORE applying damage from this step
+    if (this.player.x <= this.level.exitThresholdX && this.runState.tryWin(this.player.isAlive)) {
+      this.triggerVictory();
+      return;
+    }
+
+    if (pendingDamage > 0) {
+      const applied = this.player.takeDamage(pendingDamage);
+      if (applied > 0) {
+        this.sound.playPlayerHurt();
+        this.ui.triggerDamageFlash();
+        if (!this.player.isAlive) {
+          this.triggerDefeat();
+          return;
+        }
+      }
+    }
+
+    this.effects.step(dt);
+    this.ui.stepEffects(dt);
+  }
+
+  private loop(timestamp: number): void {
+    const rawDt = (timestamp - this.lastTimestamp) / 1000;
+    this.lastTimestamp = timestamp;
+    const clampedDt = Math.min(Math.max(rawDt, 0), SIMULATION.maxFrameDeltaSeconds);
+
+    if (this.mode === 'playing') {
+      this.accumulator += clampedDt;
+      const input = this.readMovementInput();
+      while (this.accumulator >= SIMULATION.fixedStepSeconds && this.mode === 'playing') {
+        this.stepSimulation(SIMULATION.fixedStepSeconds, input);
+        this.accumulator -= SIMULATION.fixedStepSeconds;
+      }
+
+      const looked = this.findLookedAtInteractable();
+      this.ui.updateHud({
+        health: this.player.health,
+        heatRatio: this.player.weapon.heatRatio,
+        overheated: this.player.weapon.overheated,
+        stars: this.runState.stars,
+        objectiveText: this.runState.getObjectiveText(),
+        interactPrompt: looked ? looked.prompt : null,
+        interactLocked: looked ? looked.locked : false,
+      });
+
+      const maraPos = this.level.mara.getPosition();
+      this.ui.updateMinimap({
+        walls: this.level.colliders,
+        doors: [
+          { collider: this.level.doors.cisternEntry.collider, opened: this.level.doors.cisternEntry.opened, color: '#4fc3f7' },
+          { collider: this.level.doors.forgeEntry.collider, opened: this.level.doors.forgeEntry.opened, color: '#ffb703' },
+          { collider: this.level.doors.vault.collider, opened: this.level.doors.vault.opened, color: '#d4a5ff' },
+          { collider: this.level.doors.service.collider, opened: this.level.doors.service.opened, color: '#ffd166' },
+          { collider: this.level.doors.exit.collider, opened: this.level.doors.exit.opened, color: '#74e39a' },
+        ],
+        playerX: this.player.x,
+        playerZ: this.player.z,
+        playerYaw: this.player.yaw,
+        enemies: this.enemies
+          .filter((e) => e.isAlive)
+          .map((e) => ({ x: e.x, z: e.z, kind: e.kind })),
+        medkits: this.medkits
+          .filter((k) => !k.collected)
+          .map((k) => ({ x: k.x, z: k.z })),
+        seals: [
+          { x: this.level.seals.blue.x, z: this.level.seals.blue.z, id: 'blue', active: this.runState.activatedSeals.has('blue') },
+          { x: this.level.seals.amber.x, z: this.level.seals.amber.z, id: 'amber', active: this.runState.activatedSeals.has('amber') },
+        ],
+        maraX: maraPos.x,
+        maraZ: maraPos.z,
+        exitOpen: this.runState.exitOpen,
+      });
+    } else {
+      this.accumulator = 0;
+      this.ui.stepEffects(clampedDt);
+      if (this.mode === 'won') {
+        this.level.mara.step(clampedDt);
+      }
+    }
+
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.player.camera);
+    if (this.mode !== 'won') {
+      this.renderer.clearDepth();
+      this.renderer.render(this.player.viewmodelScene, this.player.viewmodelCamera);
+    }
+    this.rafId = window.requestAnimationFrame((t) => this.loop(t));
+  }
+}

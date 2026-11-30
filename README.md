@@ -1,0 +1,106 @@
+# Lanternhold
+
+A single-player, real-time 3D first-person adventure built for the browser with **Three.js**, **TypeScript**, and **Vite**.
+
+Sprint through a stylized storybook fortress maze, defeat the monsters guarding two magic seals (the Blue Cistern and the Amber Forge), rescue Princess Mara, and race through the illuminated escape passage to victory—all with lively movement, readable enemy telegraphs, and blood-free combat designed to be approachable for a 10-year-old audience.
+
+---
+
+## Current Status
+
+| Milestone | Scope | Status |
+| --- | --- | --- |
+| **1. Movement & browser build** | Vite + Three.js + TypeScript scaffold, Pointer Lock look, WASD + Shift sprint, 2D XZ sliding collision, stylized test arena, Pause/Settings menu, production build | Done |
+| **2. Combat room** | Lantern Rifle (hitscan + visible bolt tracer + heat/overheat), medkits, Prowler, Spitter, Web Audio cues | Done |
+| **3. Complete greybox run** | Hub, Cistern, Forge, wing connector, Vault, Mara's walkway, escape route, stars & victory screen | Done |
+| **4. Checkpoint & playtest** | Vault checkpoint retry, encounter tuning, landmark sightlines, toggleable minimap, playtest polish | Done |
+| **5. Stylized polish & bundle** | Refined chunky storybook props, lighting, boss silhouette, muzzle flash, outdoor victory scene & deployable static bundle | Done |
+
+---
+
+## Controls
+
+| Action | Input |
+| --- | --- |
+| Move | `W` `A` `S` `D` (or Arrow keys) |
+| Sprint | Hold `Shift` (no stamina bar) |
+| Look | Mouse (Pointer Lock) |
+| Fire | Hold Left Mouse Button or `Space` |
+| Interact | `E` |
+| Toggle Minimap | `M` |
+| Pause & Settings | `Esc` |
+
+---
+
+## Quick Start
+
+### Prerequisites
+- [Node.js](https://nodejs.org/) 20+ (with `npm`)
+- A modern desktop browser with WebGL 2 and Pointer Lock support (Chrome, Edge, Firefox, Safari)
+
+### Install & Run
+
+```bash
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite (typically `http://localhost:5173`) and click **Enter Lanternhold**.
+
+### Other Scripts
+
+```bash
+npm run typecheck   # Run TypeScript compiler checks (tsc --noEmit)
+npm test            # Run unit tests (Vitest)
+npm run build       # Build static production bundle to dist/
+npm run preview     # Preview the production bundle locally
+```
+
+### Deploy Anywhere
+
+Running `npm run build` outputs a self-contained static bundle in `dist/` (using relative paths via `base: './'`). You can host `dist/` on GitHub Pages, Netlify, Cloudflare Pages, Vercel, or any static web server with zero backend setup.
+
+---
+
+## Project Structure
+
+```text
+.
+├── index.html                  # Browser entry page
+├── vite.config.js              # Vite build & dev config
+└── src/
+    ├── main.ts                 # App entry point
+    ├── Game.ts                 # Three.js renderer, fixed 60 Hz loop, viewmodel pass, Pointer Lock
+    ├── style.css               # HUD, minimap & storybook menu styling
+    ├── config/
+    │   └── balance.ts          # Engine-agnostic player, rifle, enemy & simulation constants
+    ├── physics/
+    │   ├── collision.ts        # Substepped 2D XZ circle-vs-AABB sliding collision solver
+    │   ├── raycast.ts          # 3D ray-vs-AABB/cylinder hitscan & swept projectile checks
+    │   └── navgrid.ts          # 2D A* navigation grid generated from level colliders
+    ├── game/
+    │   ├── Encounter.ts        # Encounter tracking with pre-registration for delayed spawns
+    │   ├── RunState.ts         # Run phases, seal Set, stars & Vault checkpoint snapshot/restore
+    │   ├── WeaponHeat.ts       # Lantern Rifle fire cadence, cooling & overheat lock
+    │   └── Settings.ts         # localStorage-backed user preferences (FOV, sensitivity, volume, motion)
+    ├── entities/
+    │   ├── Player.ts           # First-person camera rig, movement, Lantern Rifle viewmodel
+    │   ├── Enemy.ts            # Prowler, Vault Guardian & Spitter state machines + flip defeat
+    │   └── Interactables.ts    # DoorGate, SealPedestal, MaraCell & elevated walkway guide
+    ├── level/
+    │   └── LanternholdLevel.ts # Full fortress layout, landmark lighting, doors, seals & spawns
+    ├── audio/
+    │   └── SoundEngine.ts      # Procedural Web Audio API sound synthesizer
+    ├── vfx/
+    │   └── Effects.ts          # Energy-bolt tracers, impact sparks, Spitter orbs & medkits
+    └── ui/
+        ├── HudAndMenus.ts      # Title, Pause/Settings, Try Again, Victory screens & HUD
+        └── Minimap.ts          # Toggleable (M) top-left 2D canvas minimap
+```
+
+---
+
+## Architecture Notes
+
+- **Fixed-timestep simulation:** Game logic runs on a deterministic 60 Hz accumulator with clamped frame deltas so movement and timers stay consistent across monitor refresh rates and tab switches.
+- **Engine-agnostic core:** Balance constants, settings, and collision/gameplay logic are kept decoupled from Three.js rendering and DOM code so the game stays easy to test and cleanly supports a potential future upgrade to **Godot 4**.

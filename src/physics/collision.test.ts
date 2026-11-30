@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { makeBoxFromCenter, moveWithSlide, type BoxCollider2D } from './collision';
+
+describe('2D XZ circle-vs-AABB sliding collision', () => {
+  it('stops cleanly against a solid wall without clipping', () => {
+    const wall: BoxCollider2D = { minX: 2, maxX: 3, minZ: -5, maxZ: 5, active: true };
+    const radius = 0.42;
+    const result = moveWithSlide(1.0, 0, 2.0, 0, radius, [wall]);
+
+    expect(result.x).toBeCloseTo(2 - radius, 4);
+    expect(result.z).toBeCloseTo(0, 4);
+  });
+
+  it('slides smoothly along a wall when moving diagonally', () => {
+    const wall: BoxCollider2D = { minX: 2, maxX: 3, minZ: -10, maxZ: 10, active: true };
+    const radius = 0.42;
+    const result = moveWithSlide(1.5, 0, 1.0, 1.5, radius, [wall]);
+
+    expect(result.x).toBeCloseTo(2 - radius, 4);
+    expect(result.z).toBeCloseTo(1.5, 4);
+  });
+
+  it('prevents clipping into an inside 90-degree corner', () => {
+    const eastWall: BoxCollider2D = { minX: 2, maxX: 3, minZ: -5, maxZ: 5, active: true };
+    const southWall: BoxCollider2D = { minX: -5, maxX: 5, minZ: 2, maxZ: 3, active: true };
+    const radius = 0.42;
+    const result = moveWithSlide(1.4, 1.4, 1.5, 1.5, radius, [eastWall, southWall]);
+
+    expect(result.x).toBeLessThanOrEqual(2 - radius + 1e-4);
+    expect(result.z).toBeLessThanOrEqual(2 - radius + 1e-4);
+  });
+
+  it('does not tunnel through a thin wall during high-speed movement', () => {
+    const thinWall = makeBoxFromCenter(2.0, 0, 0.2, 6);
+    const radius = 0.42;
+    // Huge single-step delta trying to jump past the wall
+    const result = moveWithSlide(0.5, 0, 4.0, 0, radius, [thinWall]);
+
+    expect(result.x).toBeCloseTo(thinWall.minX - radius, 4);
+  });
+
+  it('ignores inactive colliders (e.g. open doors)', () => {
+    const openDoor: BoxCollider2D = { minX: 2, maxX: 3, minZ: -2, maxZ: 2, active: false };
+    const result = moveWithSlide(1.0, 0, 3.0, 0, 0.42, [openDoor]);
+
+    expect(result.x).toBeCloseTo(4.0, 4);
+  });
+});

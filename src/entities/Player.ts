@@ -1,0 +1,351 @@
+import * as THREE from 'three';
+import { PLAYER } from '../config/balance';
+import type { UserSettings } from '../game/Settings';
+import { WeaponHeat, type WeaponStepResult } from '../game/WeaponHeat';
+import { moveWithSlide, type BoxCollider2D } from '../physics/collision';
+import { raycastWorld, type Vec3 } from '../physics/raycast';
+
+export interface MovementInput {
+  forward: boolean;
+  backward: boolean;
+  left: boolean;
+  right: boolean;
+  sprint: boolean;
+  firing: boolean;
+}
+
+export class Player {
+  public x: number;
+  public z: number;
+  public vx = 0;
+  public vz = 0;
+  public yaw: number;
+  public pitch = 0;
+  public health: number = PLAYER.maxHealth;
+
+  public readonly weapon = new WeaponHeat();
+  public readonly camera: THREE.PerspectiveCamera;
+  public readonly viewmodelScene: THREE.Scene;
+  public readonly viewmodelCamera: THREE.PerspectiveCamera;
+  private readonly weaponGroup: THREE.Group;
+  private readonly muzzleAnchor: THREE.Object3D;
+  private readonly muzzleLight: THREE.PointLight;
+  private readonly crystalMat: THREE.MeshStandardMaterial;
+
+  private bobTimer = 0;
+  private recoilOffset = 0;
+  private muzzleFlashTimer = 0;
+  private wallTuckOffset = 0;
+  private shakeTimer = 0;
+  private shakeStrength = 0;
+  private pulseTimer = 0;
+
+  constructor(aspect: number, fov: number, spawnX = 0, spawnZ = 5, spawnYaw = 0) {
+    this.x = spawnX;
+    this.z = spawnZ;
+    this.yaw = spawnYaw;
+
+    this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.08, 120);
+    this.camera.rotation.order = 'YXZ';
+
+    // Separate viewmodel scene/camera rendered after clearDepth() so the rifle never clips walls
+    this.viewmodelScene = new THREE.Scene();
+    this.viewmodelCamera = new THREE.PerspectiveCamera(fov, aspect, 0.02, 5);
+    const vmHemi = new THREE.HemisphereLight(0xfff4e0, 0x3b3d4a, 1.35);
+    const vmDir = new THREE.DirectionalLight(0xffd28a, 1.2);
+    vmDir.position.set(1.5, 2.5, 2.0);
+    this.viewmodelScene.add(vmHemi, vmDir);
+
+    this.crystalMat = new THREE.MeshStandardMaterial({
+      color: 0xfff0b3,
+      emissive: 0xffb347,
+      emissiveIntensity: 1.3,
+      roughness: 0.2,
+      flatShading: true,
+    });
+    this.muzzleAnchor = new THREE.Object3D();
+    this.muzzleLight = new THREE.PointLight(0xffd275, 0, 8, 1.8);
+    this.muzzleLight.position.set(0.25, -0.1, -0.8);
+    this.camera.add(this.muzzleLight);
+    this.weaponGroup = this.createLanternRifleViewModel();
+    this.viewmodelScene.add(this.weaponGroup);
+
+    this.syncCameraTransform(false, false);
+  }
+
+  private createLanternRifleViewModel(): THREE.Group {
+    const group = new THREE.Group();
+    group.position.set(0.32, -0.26, -0.52);
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x4b5563,
+      roughness: 0.55,
+      metalness: 0.25,
+      flatShading: true,
+    });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xd49b4b,
+      roughness: 0.4,
+      metalness: 0.5,
+      flatShading: true,
+    });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.42), bodyMat);
+    group.add(body);
+
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.08), brassMat);
+    collar.position.set(0, 0.01, -0.19);
+    group.add(collar);
+
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.058, 0), this.crystalMat);
+    crystal.position.set(0, 0.075, -0.14);
+    crystal.scale.set(0.85, 0.85, 1.55);
+    group.add(crystal);
+
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.035, 0.22, 6), brassMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.01, -0.32);
+    group.add(barrel);
+
+    this.muzzleAnchor.position.set(0, 0.01, -0.45);
+    group.add(this.muzzleAnchor);
+
+    return group;
+  }
+
+  public get isAlive(): boolean {
+    return this.health > 0;
+  }
+
+  public reset(spawnX: number, spawnZ: number, spawnYaw = 0): void {
+    this.x = spawnX;
+    this.z = spawnZ;
+    this.vx = 0;
+    this.vz = 0;
+    this.yaw = spawnYaw;
+    this.pitch = 0;
+    this.health = PLAYER.maxHealth;
+    this.weapon.reset();
+    this.bobTimer = 0;
+    this.recoilOffset = 0;
+    this.muzzleFlashTimer = 0;
+    this.muzzleLight.intensity = 0;
+    this.wallTuckOffset = 0;
+    this.shakeTimer = 0;
+    this.syncCameraTransform(false, false);
+    this.updateCrystalVisual(0);
+  }
+
+  public takeDamage(amount: number): number {
+    if (amount <= 0 || this.health <= 0) return 0;
+    const prev = this.health;
+    this.health = Math.max(0, this.health - amount);
+    const applied = prev - this.health;
+    if (applied > 0) {
+      this.shakeTimer = 0.22;
+      this.shakeStrength = 0.06;
+    }
+    return applied;
+  }
+
+  public heal(amount: number): number {
+    if (amount <= 0 || this.health <= 0 || this.health >= PLAYER.maxHealth) return 0;
+    const prev = this.health;
+    this.health = Math.min(PLAYER.maxHealth, this.health + amount);
+    return this.health - prev;
+  }
+
+  public applyLookDelta(dx: number, dy: number, sensitivity: number): void {
+    const scale = PLAYER.baseMouseSensitivity * sensitivity;
+    this.yaw -= dx * scale;
+    this.pitch = Math.max(
+      -PLAYER.maxPitchRadians,
+      Math.min(PLAYER.maxPitchRadians, this.pitch - dy * scale),
+    );
+  }
+
+  public applySettings(settings: UserSettings): void {
+    if (this.camera.fov !== settings.fov) {
+      this.camera.fov = settings.fov;
+      this.camera.updateProjectionMatrix();
+      this.viewmodelCamera.fov = settings.fov;
+      this.viewmodelCamera.updateProjectionMatrix();
+    }
+  }
+
+  public setAspect(aspect: number): void {
+    this.camera.aspect = aspect;
+    this.camera.updateProjectionMatrix();
+    this.viewmodelCamera.aspect = aspect;
+    this.viewmodelCamera.updateProjectionMatrix();
+  }
+
+  public getLookRay(): { origin: Vec3; dir: Vec3 } {
+    const forward = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation).normalize();
+    return {
+      origin: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
+      dir: { x: forward.x, y: forward.y, z: forward.z },
+    };
+  }
+
+  public getMuzzleWorldPosition(): THREE.Vector3 {
+    // Project the viewmodel muzzle local offset into world space via the main camera
+    const localMuzzle = this.weaponGroup.position.clone().add(this.muzzleAnchor.position);
+    this.camera.updateMatrixWorld(true);
+    return localMuzzle.applyMatrix4(this.camera.matrixWorld);
+  }
+
+  public step(
+    dt: number,
+    input: MovementInput,
+    colliders: readonly BoxCollider2D[],
+    settings: UserSettings,
+  ): WeaponStepResult {
+    const weaponRes = this.weapon.step(dt, input.firing);
+    if (weaponRes.fired) {
+      this.recoilOffset = 0.055;
+      this.muzzleFlashTimer = 0.065;
+    }
+    this.recoilOffset = Math.max(0, this.recoilOffset - dt * 0.35);
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
+      this.muzzleLight.intensity = (this.muzzleFlashTimer / 0.065) * 14;
+    } else {
+      this.muzzleLight.intensity = 0;
+    }
+
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+    }
+
+    const moveZ = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
+    const moveX = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+    let dirX = 0;
+    let dirZ = 0;
+
+    if (moveX !== 0 || moveZ !== 0) {
+      const forwardX = -Math.sin(this.yaw);
+      const forwardZ = -Math.cos(this.yaw);
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+
+      dirX = forwardX * moveZ + rightX * moveX;
+      dirZ = forwardZ * moveZ + rightZ * moveX;
+
+      const len = Math.hypot(dirX, dirZ);
+      if (len > 1e-6) {
+        dirX /= len;
+        dirZ /= len;
+      }
+    }
+
+    // Design doc: Sprint slows to normal movement while firing
+    const canSprint = input.sprint && !input.firing;
+    const maxSpeed = canSprint ? PLAYER.sprintSpeed : PLAYER.walkSpeed;
+    const targetVx = dirX * maxSpeed;
+    const targetVz = dirZ * maxSpeed;
+
+    const rate = moveX !== 0 || moveZ !== 0 ? PLAYER.acceleration : PLAYER.deceleration;
+    const maxDelta = rate * dt;
+
+    const dvx = targetVx - this.vx;
+    const dvz = targetVz - this.vz;
+    const dvLen = Math.hypot(dvx, dvz);
+
+    if (dvLen <= maxDelta || dvLen < 1e-6) {
+      this.vx = targetVx;
+      this.vz = targetVz;
+    } else {
+      this.vx += (dvx / dvLen) * maxDelta;
+      this.vz += (dvz / dvLen) * maxDelta;
+    }
+
+    const prevX = this.x;
+    const prevZ = this.z;
+    const next = moveWithSlide(
+      this.x,
+      this.z,
+      this.vx * dt,
+      this.vz * dt,
+      PLAYER.radius,
+      colliders,
+    );
+    this.x = next.x;
+    this.z = next.z;
+
+    const actualSpeed = Math.hypot(this.x - prevX, this.z - prevZ) / Math.max(dt, 1e-6);
+    if (actualSpeed < 0.05 && moveX === 0 && moveZ === 0) {
+      this.vx = 0;
+      this.vz = 0;
+    }
+
+    if (settings.motionEffects && actualSpeed > 0.5) {
+      this.bobTimer += dt * (canSprint ? 12.5 : 9.0);
+    } else {
+      this.bobTimer = 0;
+    }
+
+    // Gently tuck the rifle back when facing a wall very closely
+    const look = this.getLookRay();
+    const frontWall = raycastWorld(look.origin, look.dir, colliders, 1.0);
+    const desiredTuck = frontWall.hitWorld ? Math.max(0, (0.95 - frontWall.distance) * 0.28) : 0;
+    this.wallTuckOffset += (desiredTuck - this.wallTuckOffset) * Math.min(1, dt * 18);
+
+    this.updateCrystalVisual(dt);
+    this.syncCameraTransform(settings.motionEffects, settings.cameraShake);
+    return weaponRes;
+  }
+
+  public getHorizontalSpeed(): number {
+    return Math.hypot(this.vx, this.vz);
+  }
+
+  private updateCrystalVisual(dt: number): void {
+    this.pulseTimer += dt * 14;
+    if (this.weapon.overheated) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.pulseTimer);
+      this.crystalMat.color.setHex(0xff6b6b);
+      this.crystalMat.emissive.setHex(0xff2a2a);
+      this.crystalMat.emissiveIntensity = 1.4 + pulse * 2.2;
+      return;
+    }
+
+    const r = this.weapon.heatRatio;
+    const coolColor = new THREE.Color(0xfff0b3);
+    const hotColor = new THREE.Color(0xff5a36);
+    this.crystalMat.color.copy(coolColor).lerp(hotColor, r);
+
+    const coolEmissive = new THREE.Color(0xffb347);
+    const hotEmissive = new THREE.Color(0xff2e00);
+    this.crystalMat.emissive.copy(coolEmissive).lerp(hotEmissive, r);
+    this.crystalMat.emissiveIntensity = 1.2 + r * 1.8;
+  }
+
+  private syncCameraTransform(motionEffects: boolean, cameraShake: boolean): void {
+    const bobOffset = motionEffects ? Math.sin(this.bobTimer) * 0.045 : 0;
+    let shakeX = 0;
+    let shakeY = 0;
+    if (cameraShake && this.shakeTimer > 0) {
+      const mag = (this.shakeTimer / 0.22) * this.shakeStrength;
+      shakeX = (Math.random() * 2 - 1) * mag;
+      shakeY = (Math.random() * 2 - 1) * mag;
+    }
+
+    this.camera.position.set(this.x + shakeX, PLAYER.eyeHeight + bobOffset + shakeY, this.z);
+    this.camera.rotation.y = this.yaw;
+    this.camera.rotation.x = this.pitch;
+    this.camera.rotation.z = 0;
+
+    const zOffset = -0.52 + this.recoilOffset + this.wallTuckOffset;
+    if (motionEffects) {
+      this.weaponGroup.position.set(
+        0.32 + Math.cos(this.bobTimer) * 0.008,
+        -0.26 + Math.sin(this.bobTimer * 2) * 0.008,
+        zOffset,
+      );
+    } else {
+      this.weaponGroup.position.set(0.32, -0.26, zOffset);
+    }
+  }
+}

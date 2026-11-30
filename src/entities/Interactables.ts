@@ -1,0 +1,388 @@
+import * as THREE from 'three';
+import type { SealId } from '../game/RunState';
+import { makeBoxFromCenter, type BoxCollider2D, type Vec2XZ } from '../physics/collision';
+import type { CylinderHurtbox } from '../physics/raycast';
+
+export interface InteractTarget {
+  kind: 'seal' | 'mara_cell';
+  id: string;
+  sealId?: SealId;
+  hurtbox: CylinderHurtbox;
+}
+
+export class DoorGate {
+  public readonly id: string;
+  public readonly collider: BoxCollider2D;
+  public readonly group: THREE.Group;
+  private readonly panel: THREE.Mesh;
+  private isOpen = false;
+  private openProgress = 0;
+  private readonly height: number;
+
+  constructor(params: {
+    id: string;
+    x: number;
+    z: number;
+    width: number;
+    depth: number;
+    height?: number;
+    color?: number;
+    accentColor?: number;
+  }) {
+    this.id = params.id;
+    this.height = params.height ?? 3.9;
+    this.collider = makeBoxFromCenter(params.x, params.z, params.width, params.depth, params.id, this.height);
+
+    this.group = new THREE.Group();
+    this.group.position.set(params.x, 0, params.z);
+
+    const panelMat = new THREE.MeshStandardMaterial({
+      color: params.color ?? 0x3b4052,
+      roughness: 0.65,
+      metalness: 0.35,
+    });
+    this.panel = new THREE.Mesh(
+      new THREE.BoxGeometry(params.width, this.height, params.depth),
+      panelMat,
+    );
+    this.panel.position.y = this.height * 0.5;
+    this.group.add(this.panel);
+
+    if (params.accentColor !== undefined) {
+      const band = new THREE.Mesh(
+        new THREE.BoxGeometry(params.width + 0.06, 0.28, params.depth + 0.06),
+        new THREE.MeshStandardMaterial({
+          color: params.accentColor,
+          emissive: params.accentColor,
+          emissiveIntensity: 0.7,
+          flatShading: true,
+        }),
+      );
+      band.position.y = 0.4;
+      this.panel.add(band);
+    }
+  }
+
+  public get opened(): boolean {
+    return this.isOpen;
+  }
+
+  public setOpen(open: boolean, instant = false): void {
+    this.isOpen = open;
+    this.collider.active = !open;
+    if (instant) {
+      this.openProgress = open ? 1 : 0;
+      this.panel.position.y = this.height * 0.5 + this.openProgress * (this.height - 0.15);
+    }
+  }
+
+  public step(dt: number): void {
+    const target = this.isOpen ? 1 : 0;
+    if (Math.abs(this.openProgress - target) < 0.001) return;
+    const speed = 1.65;
+    if (this.openProgress < target) {
+      this.openProgress = Math.min(1, this.openProgress + dt * speed);
+    } else {
+      this.openProgress = Math.max(0, this.openProgress - dt * speed);
+    }
+    this.panel.position.y = this.height * 0.5 + this.openProgress * (this.height - 0.15);
+  }
+}
+
+export class SealPedestal {
+  public readonly sealId: SealId;
+  public readonly x: number;
+  public readonly z: number;
+  public readonly collider: BoxCollider2D;
+  public readonly group: THREE.Group;
+  private readonly emblem: THREE.Mesh;
+  private readonly emblemMat: THREE.MeshStandardMaterial;
+  private readonly light: THREE.PointLight;
+  private animTime = 0;
+
+  constructor(sealId: SealId, x: number, z: number) {
+    this.sealId = sealId;
+    this.x = x;
+    this.z = z;
+    this.collider = makeBoxFromCenter(x, z, 1.3, 1.3, `seal-${sealId}`, 1.1);
+    this.group = new THREE.Group();
+    this.group.position.set(x, 0, z);
+
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0x565c70,
+      roughness: 0.75,
+      flatShading: true,
+    });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.76, 1.05, 6), baseMat);
+    base.position.y = 0.525;
+    this.group.add(base);
+
+    const isBlue = sealId === 'blue';
+    const color = isBlue ? 0x4fc3f7 : 0xffb703;
+    const emissive = isBlue ? 0x1982c4 : 0xd97706;
+
+    this.emblemMat = new THREE.MeshStandardMaterial({
+      color,
+      emissive,
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+      flatShading: true,
+    });
+
+    // Distinct shape + color for accessibility: Blue Octahedron vs Amber Rotated Crest Cube
+    const geo = isBlue
+      ? new THREE.OctahedronGeometry(0.42, 0)
+      : new THREE.BoxGeometry(0.56, 0.56, 0.56);
+    this.emblem = new THREE.Mesh(geo, this.emblemMat);
+    this.emblem.position.y = 1.65;
+    if (!isBlue) {
+      this.emblem.rotation.z = Math.PI / 4;
+      this.emblem.rotation.x = Math.PI / 5;
+    }
+    this.group.add(this.emblem);
+
+    this.light = new THREE.PointLight(color, 4, 8, 1.5);
+    this.light.position.set(0, 1.9, 0);
+    this.group.add(this.light);
+  }
+
+  public getInteractTarget(): InteractTarget {
+    return {
+      kind: 'seal',
+      id: `seal-${this.sealId}`,
+      sealId: this.sealId,
+      hurtbox: {
+        x: this.x,
+        z: this.z,
+        radius: 0.95,
+        minY: 0,
+        maxY: 2.3,
+      },
+    };
+  }
+
+  public step(dt: number, unlocked: boolean, activated: boolean): void {
+    this.animTime += dt;
+    if (activated) {
+      this.emblem.rotation.y += dt * 2.8;
+      this.emblem.position.y = 1.78 + Math.sin(this.animTime * 4) * 0.09;
+      this.emblemMat.emissiveIntensity = 2.4;
+      this.light.intensity = 18;
+    } else if (unlocked) {
+      this.emblem.rotation.y += dt * 1.4;
+      this.emblem.position.y = 1.65 + Math.sin(this.animTime * 3) * 0.1;
+      this.emblemMat.emissiveIntensity = 1.1 + Math.sin(this.animTime * 5) * 0.35;
+      this.light.intensity = 11;
+    } else {
+      this.emblem.rotation.y += dt * 0.35;
+      this.emblem.position.y = 1.55;
+      this.emblemMat.emissiveIntensity = 0.25;
+      this.light.intensity = 3;
+    }
+  }
+}
+
+export interface ServiceLantern {
+  x: number;
+  z: number;
+  light: THREE.PointLight;
+  bulbMat: THREE.MeshStandardMaterial;
+  lit: boolean;
+}
+
+export class MaraCellAndGuide {
+  public readonly x: number;
+  public readonly z: number;
+  public readonly collider: BoxCollider2D;
+  public readonly group: THREE.Group;
+  private readonly barsGroup: THREE.Group;
+  private readonly maraGroup: THREE.Group;
+  private readonly route: Vec2XZ[];
+  private readonly lanterns: ServiceLantern[];
+
+  private freed = false;
+  private celebratingOutside = false;
+  private routeIndex = 0;
+  private animTime = 0;
+
+  constructor(
+    cellX: number,
+    cellZ: number,
+    walkwayRoute: Vec2XZ[],
+    lanterns: ServiceLantern[],
+  ) {
+    this.x = cellX;
+    this.z = cellZ;
+    this.collider = makeBoxFromCenter(cellX, cellZ, 2.2, 2.2, 'mara-cell', 3.0);
+    this.route = walkwayRoute;
+    this.lanterns = lanterns;
+
+    this.group = new THREE.Group();
+
+    // Glowing magical cell bars at (cellX, cellZ)
+    this.barsGroup = new THREE.Group();
+    this.barsGroup.position.set(cellX, 0, cellZ);
+    const barMat = new THREE.MeshStandardMaterial({
+      color: 0x90e0ef,
+      emissive: 0x00b4d8,
+      emissiveIntensity: 0.9,
+      transparent: true,
+      opacity: 0.85,
+      flatShading: true,
+    });
+    const barGeo = new THREE.CylinderGeometry(0.045, 0.045, 3.0, 6);
+    const numBars = 8;
+    for (let i = 0; i < numBars; i++) {
+      const angle = (i / numBars) * Math.PI * 2;
+      const bar = new THREE.Mesh(barGeo, barMat);
+      bar.position.set(Math.cos(angle) * 1.1, 1.5, Math.sin(angle) * 1.1);
+      this.barsGroup.add(bar);
+    }
+    const baseRing = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.25, 1.35, 0.22, 8),
+      new THREE.MeshStandardMaterial({ color: 0x5c6278, roughness: 0.7, flatShading: true }),
+    );
+    baseRing.position.y = 0.11;
+    this.barsGroup.add(baseRing);
+    this.group.add(this.barsGroup);
+
+    // Chunky stylized Princess Mara holding a warm lantern
+    this.maraGroup = this.buildMaraMesh();
+    this.maraGroup.position.set(cellX, 0.22, cellZ);
+    this.group.add(this.maraGroup);
+  }
+
+  private buildMaraMesh(): THREE.Group {
+    const g = new THREE.Group();
+
+    const cloakMat = new THREE.MeshStandardMaterial({
+      color: 0x6c63ff,
+      roughness: 0.6,
+      flatShading: true,
+    });
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: 0xffd6b0,
+      roughness: 0.65,
+      flatShading: true,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xd99b26,
+      emissiveIntensity: 0.5,
+      roughness: 0.3,
+      flatShading: true,
+    });
+    const lanternMat = new THREE.MeshStandardMaterial({
+      color: 0xfff5cc,
+      emissive: 0xffb703,
+      emissiveIntensity: 2.0,
+      flatShading: true,
+    });
+
+    const robe = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.2, 6), cloakMat);
+    robe.position.y = 0.6;
+    g.add(robe);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), skinMat);
+    head.position.y = 1.38;
+    g.add(head);
+
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.24, 5), goldMat);
+    crown.position.y = 1.68;
+    g.add(crown);
+
+    const handLantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), lanternMat);
+    handLantern.position.set(0.36, 1.05, 0.26);
+    g.add(handLantern);
+
+    const light = new THREE.PointLight(0xffcf70, 12, 10, 1.5);
+    light.position.set(0.36, 1.2, 0.26);
+    g.add(light);
+
+    return g;
+  }
+
+  public getInteractTarget(): InteractTarget {
+    return {
+      kind: 'mara_cell',
+      id: 'mara-cell',
+      hurtbox: {
+        x: this.x,
+        z: this.z,
+        radius: 1.45,
+        minY: 0,
+        maxY: 2.8,
+      },
+    };
+  }
+
+  public setFreed(): void {
+    if (this.freed) return;
+    this.freed = true;
+    this.barsGroup.visible = false;
+    this.collider.active = false;
+    this.routeIndex = 0;
+  }
+
+  public getPosition(): { x: number; z: number } {
+    return { x: this.maraGroup.position.x, z: this.maraGroup.position.z };
+  }
+
+  public placeOutsideForVictory(x: number, z: number): void {
+    this.freed = true;
+    this.celebratingOutside = true;
+    this.barsGroup.visible = false;
+    this.collider.active = false;
+    this.maraGroup.position.set(x, 0.02, z);
+    this.maraGroup.rotation.y = Math.PI / 2; // Face East toward the player and exit gate
+  }
+
+  public step(dt: number): void {
+    this.animTime += dt;
+    if (this.celebratingOutside) {
+      this.maraGroup.position.y = 0.02 + Math.abs(Math.sin(this.animTime * 4.5)) * 0.22;
+      return;
+    }
+    if (!this.freed) {
+      this.maraGroup.position.y = 0.22 + Math.sin(this.animTime * 2.2) * 0.04;
+      return;
+    }
+
+    // Move Mara along her protected elevated walkway route and ignite lanterns as she passes
+    if (this.routeIndex < this.route.length) {
+      const target = this.route[this.routeIndex];
+      const dx = target.x - this.maraGroup.position.x;
+      const dz = target.z - this.maraGroup.position.z;
+      const dist = Math.hypot(dx, dz);
+      const speed = 5.4;
+
+      if (dist < 0.3) {
+        this.routeIndex++;
+      } else {
+        this.maraGroup.position.x += (dx / dist) * Math.min(dist, speed * dt);
+        this.maraGroup.position.z += (dz / dist) * Math.min(dist, speed * dt);
+        this.maraGroup.rotation.y = Math.atan2(dx, dz);
+      }
+
+      // Gently lift Mara onto the elevated protected walkway (y = 2.15 m) once she leaves the cell
+      const targetY = this.routeIndex >= 1 ? 2.15 : 0.22;
+      this.maraGroup.position.y += (targetY - this.maraGroup.position.y) * Math.min(1, dt * 4);
+    } else {
+      this.maraGroup.position.y = 2.15 + Math.sin(this.animTime * 3) * 0.06;
+    }
+
+    // Light nearby service passage lanterns
+    for (const lantern of this.lanterns) {
+      if (lantern.lit) continue;
+      const d = Math.hypot(
+        lantern.x - this.maraGroup.position.x,
+        lantern.z - this.maraGroup.position.z,
+      );
+      if (d < 4.5) {
+        lantern.lit = true;
+        lantern.light.intensity = 18;
+        lantern.bulbMat.emissiveIntensity = 2.2;
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+.vite/
+dist/
+.DS_Store
+*.log
+docs/GAME_DESIGN.md
+

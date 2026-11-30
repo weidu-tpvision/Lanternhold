@@ -1,0 +1,170 @@
+/**
+ * Lightweight Web Audio API sound synthesizer for Lanternhold.
+ * Requires zero external audio assets and respects the user's volume setting.
+ */
+export class SoundEngine {
+  private ctx: AudioContext | null = null;
+  private volume = 0.7;
+
+  public setVolume(vol: number): void {
+    this.volume = Math.max(0, Math.min(1, vol));
+  }
+
+  public unlock(): void {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        this.ctx = new AudioCtx();
+      }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {
+        // Ignore autoplay resume errors
+      });
+    }
+  }
+
+  private playTone(
+    type: OscillatorType,
+    startFreq: number,
+    endFreq: number,
+    duration: number,
+    gainPeak: number,
+    delay = 0,
+  ): void {
+    if (!this.ctx || this.volume <= 0.001) return;
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+
+    const peak = gainPeak * this.volume;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + Math.min(0.015, duration * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.01);
+  }
+
+  private playNoise(duration: number, gainPeak: number, filterFreq: number): void {
+    if (!this.ctx || this.volume <= 0.001) return;
+    const sampleRate = this.ctx.sampleRate;
+    const bufferSize = Math.floor(sampleRate * duration);
+    const buffer = this.ctx.createBuffer(1, bufferSize, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = filterFreq;
+    filter.Q.value = 1.2;
+
+    const gain = this.ctx.createGain();
+    const now = this.ctx.currentTime;
+    gain.gain.setValueAtTime(gainPeak * this.volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    noise.start(now);
+  }
+
+  public playRifleShot(): void {
+    this.playTone('triangle', 740, 220, 0.11, 0.22);
+    this.playTone('sine', 1200, 480, 0.07, 0.1);
+  }
+
+  public playHitConfirm(): void {
+    this.playTone('sine', 1320, 1760, 0.06, 0.16);
+  }
+
+  public playOverheat(): void {
+    this.playNoise(0.42, 0.24, 1800);
+    this.playTone('sawtooth', 320, 140, 0.32, 0.14);
+  }
+
+  public playCooled(): void {
+    this.playTone('sine', 523.25, 659.25, 0.12, 0.15);
+    this.playTone('sine', 659.25, 880, 0.15, 0.15, 0.09);
+  }
+
+  public playProwlerWindup(): void {
+    this.playTone('sawtooth', 145, 220, 0.38, 0.16);
+    this.playTone('triangle', 110, 170, 0.45, 0.12, 0.12);
+  }
+
+  public playProwlerSwing(): void {
+    this.playNoise(0.14, 0.22, 650);
+  }
+
+  public playSpitterWindup(): void {
+    this.playTone('sine', 280, 620, 0.55, 0.15);
+  }
+
+  public playSpitterFire(): void {
+    this.playTone('triangle', 460, 190, 0.16, 0.18);
+  }
+
+  public playEnemyDefeat(): void {
+    this.playTone('triangle', 523.25, 659.25, 0.11, 0.18, 0);
+    this.playTone('triangle', 659.25, 783.99, 0.11, 0.18, 0.07);
+    this.playTone('sine', 783.99, 1046.5, 0.22, 0.2, 0.14);
+  }
+
+  public playPlayerHurt(): void {
+    this.playTone('sawtooth', 140, 65, 0.22, 0.26);
+    this.playNoise(0.12, 0.16, 400);
+  }
+
+  public playMedkit(): void {
+    this.playTone('sine', 440, 554.37, 0.12, 0.18, 0);
+    this.playTone('sine', 554.37, 659.25, 0.14, 0.18, 0.08);
+    this.playTone('sine', 659.25, 880, 0.22, 0.18, 0.16);
+  }
+
+  public playSealActivate(): void {
+    this.playTone('triangle', 392, 523.25, 0.16, 0.2, 0);
+    this.playTone('triangle', 523.25, 659.25, 0.18, 0.2, 0.11);
+    this.playTone('sine', 659.25, 1046.5, 0.35, 0.22, 0.22);
+  }
+
+  public playDoorOpen(): void {
+    this.playTone('sawtooth', 120, 185, 0.45, 0.14);
+    this.playNoise(0.35, 0.12, 320);
+  }
+
+  public playLockedBuzz(): void {
+    this.playTone('sawtooth', 165, 130, 0.14, 0.14);
+  }
+
+  public playMaraFreed(): void {
+    this.playTone('sine', 523.25, 659.25, 0.16, 0.2, 0);
+    this.playTone('sine', 659.25, 783.99, 0.16, 0.2, 0.12);
+    this.playTone('sine', 783.99, 1046.5, 0.28, 0.22, 0.24);
+    this.playTone('triangle', 1046.5, 1318.5, 0.35, 0.18, 0.36);
+  }
+
+  public playVictoryFanfare(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((n, idx) => {
+      this.playTone('triangle', n, n * 1.01, 0.28, 0.2, idx * 0.11);
+    });
+  }
+
+  public playCheckpoint(): void {
+    this.playTone('sine', 587.33, 739.99, 0.15, 0.18, 0);
+    this.playTone('sine', 880, 1174.66, 0.26, 0.18, 0.1);
+  }
+}
