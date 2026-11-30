@@ -562,6 +562,18 @@ export function buildLanternholdLevel(): LanternholdLevelData {
 
     if (isTallPillar) {
       addSculptedPillar(wall);
+      // Tighten collider to match the octagonal shaft apothem (~1.15 m) so orbs/shots don't clip invisible air
+      colliders.push(
+        makeBoxFromCenter(
+          wall.x,
+          wall.z,
+          wall.width * 0.82,
+          wall.depth * 0.82,
+          undefined,
+          wall.height,
+        ),
+      );
+      continue;
     } else if (wall.height >= 4.0) {
       // Dark recessed mortar backing core + real 3D protruding stone blocks
       const coreMesh = new THREE.Mesh(
