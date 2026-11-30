@@ -627,6 +627,10 @@ export class VaultGuardian extends Prowler {
     this.visualRoot.add(this.weakPoint);
   }
 
+  public canTakeDamageFrom(x: number, z: number): boolean {
+    return this.isInsideZone(x, z);
+  }
+
   public getWeakPointHit(origin: Vec3, dir: Vec3, maxDistance: number): number | null {
     if (!this.weakPoint.visible) return null;
     const fromFront = (origin.x - this.x) * Math.sin(this.yaw) +
@@ -658,7 +662,7 @@ export class VaultGuardian extends Prowler {
       if (
         (this.state === 'patrol' || this.state === 'chase') &&
         ctx.playerAlive &&
-        this.isInsideZone(target.x, target.z) &&
+        this.canTakeDamageFrom(target.x, target.z) &&
         hasLineOfSight2D(this.x, this.z, target.x, target.z, ctx.colliders) &&
         this.charge.begin(this, target, this.radius, this.arena, ctx.colliders)
       ) {

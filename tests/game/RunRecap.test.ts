@@ -20,7 +20,7 @@ describe('Run recap', () => {
   });
 
   it('loads the fastest clear across sessions and saves only faster times', () => {
-    const stored = new Map<string, string>();
+    const stored = new Map<string, string>([['lanternhold_best_clear_tenths_v1', '1000']]);
     const setItem = vi.fn((key: string, value: string) => stored.set(key, value));
     vi.stubGlobal('window', {
       localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem },

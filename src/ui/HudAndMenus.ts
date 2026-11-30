@@ -35,6 +35,7 @@ export class HudAndMenus {
   private readonly pauseEl: HTMLDivElement;
   private readonly lostEl: HTMLDivElement;
   private readonly wonEl: HTMLDivElement;
+  private readonly pointerLockNotice: HTMLDivElement;
   private readonly viewRecapBtn: HTMLButtonElement;
   private readonly recapDialog: HTMLElement;
   private readonly damageFlashEl: HTMLDivElement;
@@ -71,6 +72,11 @@ export class HudAndMenus {
     this.callbacks = callbacks;
 
     this.root.innerHTML = '';
+
+    this.pointerLockNotice = document.createElement('div');
+    this.pointerLockNotice.className = 'pointer-lock-notice hidden';
+    this.pointerLockNotice.setAttribute('role', 'status');
+    this.root.appendChild(this.pointerLockNotice);
 
     // 0. Translucent red damage flash layer (capped opacity)
     this.damageFlashEl = document.createElement('div');
@@ -368,6 +374,11 @@ export class HudAndMenus {
       ? 'New personal best'
       : `Personal best ${formatClearTime(recap.bestTimeTenths)}`;
     this.wonBestEl.classList.toggle('new-best', recap.newPersonalBest);
+  }
+
+  public setPointerLockMessage(message: string): void {
+    this.pointerLockNotice.textContent = message;
+    this.pointerLockNotice.classList.toggle('hidden', !message);
   }
 
   public triggerDamageFlash(): void {

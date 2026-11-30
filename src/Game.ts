@@ -48,6 +48,8 @@ export class Game {
   private mode: ScreenMode = 'title';
   private accumulator = 0;
   private lastTimestamp = 0;
+  private activeClockMark: number | null = null;
+  private pendingPlay?: { prepare?: () => void };
   private rafId = 0;
   private victoryShotRemaining = 0;
 
@@ -120,6 +122,7 @@ export class Game {
   public dispose(): void {
     window.cancelAnimationFrame(this.rafId);
     this.eventsAbort.abort();
+    this.pendingPlay = undefined;
     this.clearRunScene();
     this.effects.dispose();
     this.disposeObject3D(this.player.viewmodelScene);
@@ -351,6 +354,8 @@ export class Game {
         this.interactRequested = false;
         if (this.mode === 'playing') {
           this.pauseGame();
+        } else {
+          this.handlePointerLockFailure();
         }
       },
       { signal },
@@ -360,16 +365,17 @@ export class Game {
       'pointerlockchange',
       () => {
         const locked = document.pointerLockElement === this.canvas;
-        if (!locked) {
-          this.fireHeld = false;
-          this.interactRequested = false;
-          if (this.mode === 'playing') {
-            this.pauseGame();
-          }
+        if (locked) {
+          if (this.pendingPlay) this.finishStartOrResume();
+          else if (this.mode !== 'playing') document.exitPointerLock();
+        } else if (this.mode === 'playing') {
+          this.pauseGame();
         }
       },
       { signal },
     );
+
+    document.addEventListener('pointerlockerror', () => this.handlePointerLockFailure(), { signal });
 
     document.addEventListener(
       'mousemove',
@@ -384,17 +390,63 @@ export class Game {
     );
   }
 
-  private startOrResume(): void {
+  private startOrResume(prepare?: () => void): void {
+    if (this.pendingPlay) return;
     this.sound.unlock();
+    this.ui.setPointerLockMessage('');
+    const request = { prepare };
+    this.pendingPlay = request;
+    if (document.pointerLockElement === this.canvas) {
+      this.finishStartOrResume();
+      return;
+    }
+
+    try {
+      const result = this.canvas.requestPointerLock();
+      // Older browsers return void and notify through the document events.
+      result?.then(() => {
+        if (this.pendingPlay === request && document.pointerLockElement === this.canvas) {
+          this.finishStartOrResume();
+        }
+      }, () => this.handlePointerLockFailure(request));
+    } catch {
+      this.handlePointerLockFailure(request);
+    }
+  }
+
+  private handlePointerLockFailure(request = this.pendingPlay): void {
+    if (!request || this.pendingPlay !== request) return;
+    this.pendingPlay = undefined;
+    this.ui.setPointerLockMessage('Mouse capture was blocked. Click the button again to retry.');
+  }
+
+  private finishStartOrResume(): void {
+    const request = this.pendingPlay;
+    if (!request) return;
+    this.pendingPlay = undefined;
+    request.prepare?.();
     this.keysDown.clear();
     this.fireHeld = false;
     this.interactRequested = false;
     this.mode = 'playing';
+    this.activeClockMark = performance.now();
     this.ui.setMode('playing');
-    this.requestPointerLockSafe();
+  }
+
+  private advanceRunClock(now: number): void {
+    const previous = this.activeClockMark;
+    if (previous === null || now <= previous) return;
+    this.runMetrics.step((now - previous) / 1000);
+    this.activeClockMark = now;
+  }
+
+  private stopRunClock(): void {
+    this.advanceRunClock(performance.now());
+    this.activeClockMark = null;
   }
 
   private pauseGame(): void {
+    this.stopRunClock();
     this.keysDown.clear();
     this.fireHeld = false;
     this.interactRequested = false;
@@ -406,6 +458,7 @@ export class Game {
   }
 
   private triggerDefeat(): void {
+    this.stopRunClock();
     this.runState.markLost();
     this.keysDown.clear();
     this.fireHeld = false;
@@ -418,6 +471,7 @@ export class Game {
   }
 
   private triggerVictory(): void {
+    this.stopRunClock();
     this.keysDown.clear();
     this.fireHeld = false;
     this.interactRequested = false;
@@ -449,16 +503,18 @@ export class Game {
   }
 
   private restartRun(): void {
-    this.ui.clearTransientFeedback();
-    this.rebuildRun();
-    this.startOrResume();
+    this.startOrResume(() => {
+      this.ui.clearTransientFeedback();
+      this.rebuildRun();
+    });
   }
 
   private retryFromCheckpoint(): void {
-    this.ui.clearTransientFeedback();
-    this.rebuildFromVaultCheckpoint();
-    this.startOrResume();
-    this.ui.showEventToast('Retrying from Vault Checkpoint');
+    this.startOrResume(() => {
+      this.ui.clearTransientFeedback();
+      this.rebuildFromVaultCheckpoint();
+      this.ui.showEventToast('Retrying from Vault Checkpoint');
+    });
   }
 
   private updateSettings(next: UserSettings): void {
@@ -466,19 +522,6 @@ export class Game {
     saveSettings(next);
     this.player.applySettings(next);
     this.sound.setVolume(next.volume);
-  }
-
-  private requestPointerLockSafe(): void {
-    try {
-      const result = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
-      if (result && typeof result.catch === 'function') {
-        result.catch(() => {
-          // Ignore browser pointer lock rejection
-        });
-      }
-    } catch {
-      // Ignore if pointer lock unavailable
-    }
   }
 
   private readMovementInput(): MovementInput {
@@ -629,6 +672,12 @@ export class Game {
     this.sound.playRifleShot();
 
     if (hitEnemy) {
+      if (hitEnemy instanceof VaultGuardian && !hitEnemy.canTakeDamageFrom(this.player.x, this.player.z)) {
+        this.effects.spawnImpactSparks(impactPoint, 0xbfa4ff, 6);
+        this.sound.playLockedBuzz();
+        this.ui.showEventToast('Step inside the Vault to damage the Guardian.');
+        return;
+      }
       const armored = hitEnemy instanceof VaultGuardian && !weakPointHit;
       const color = weakPointHit ? 0x79f5ff : armored ? 0xc3b7dc : 0xffe082;
       this.effects.spawnImpactSparks(impactPoint, color, weakPointHit ? 12 : 8);
@@ -694,7 +743,6 @@ export class Game {
   }
 
   private stepSimulation(dt: number, input: MovementInput): void {
-    this.runMetrics.step(dt);
     const solidEnemies = this.enemies.filter((enemy) => enemy.isAlive);
     const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings, solidEnemies);
     if (weaponRes.fired) {
@@ -819,6 +867,7 @@ export class Game {
     const clampedDt = Math.min(Math.max(rawDt, 0), SIMULATION.maxFrameDeltaSeconds);
 
     if (this.mode === 'playing') {
+      this.advanceRunClock(timestamp);
       this.accumulator += clampedDt;
       const input = this.readMovementInput();
       while (this.accumulator >= SIMULATION.fixedStepSeconds && this.mode === 'playing') {

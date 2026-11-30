@@ -41,19 +41,31 @@ const MIME = {
 };
 
 function startServer() {
+  const root = fs.realpathSync(DIST_DIR);
+  const isInsideRoot = (file) => {
+    const relative = path.relative(root, file);
+    return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  };
   return new Promise((resolve) => {
-    const server = http.createServer((req, res) => {
-      const urlPath = (req.url || '/').split('?')[0];
-      const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-      const fullPath = path.join(DIST_DIR, rel);
-      if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
-        const ext = path.extname(fullPath);
-        res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
-        fs.createReadStream(fullPath).pipe(res);
-      } else {
-        res.writeHead(404);
-        res.end('Not found');
+    const server = http.createServer(async (req, res) => {
+      try {
+        const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+        const relative = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+        const candidate = path.resolve(root, relative);
+        if (isInsideRoot(candidate)) {
+          const file = await fs.promises.realpath(candidate);
+          if (isInsideRoot(file) && (await fs.promises.stat(file)).isFile()) {
+            const ext = path.extname(file);
+            res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+            fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+            return;
+          }
+        }
+      } catch {
+        // Missing files, unreadable paths, and malformed URLs share the 404 response.
       }
+      res.writeHead(404);
+      res.end('Not found');
     });
     server.listen(0, '127.0.0.1', () => {
       resolve({ server, port: server.address().port });
@@ -205,8 +217,13 @@ async function prepareCombatFrame() {
 
   const viewport = document.querySelector('#game-canvas');
   // Supply pointer lock in the capture tab so synthetic mouse input reaches the normal controls.
-  viewport.requestPointerLock = () => Promise.resolve();
-  Object.defineProperty(document, 'pointerLockElement', { get: () => viewport });
+  let locked = false;
+  viewport.requestPointerLock = () => {
+    locked = true;
+    document.dispatchEvent(new Event('pointerlockchange'));
+    return Promise.resolve();
+  };
+  Object.defineProperty(document, 'pointerLockElement', { get: () => locked ? viewport : null });
 
   // Step the real game loop on demand so browser speed cannot change the shot timing.
   let nextFrame;

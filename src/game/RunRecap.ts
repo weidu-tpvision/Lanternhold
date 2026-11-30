@@ -1,4 +1,5 @@
-const BEST_TIME_KEY = 'lanternhold_best_clear_tenths_v1';
+// Older records used capped simulation time and cannot be compared to elapsed play time.
+const BEST_TIME_KEY = 'lanternhold_best_clear_tenths_v2';
 
 export interface RunSummary {
   clearTimeTenths: number;
