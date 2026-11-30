@@ -1,6 +1,6 @@
 # Lanternhold
 
-![Lanternhold Live Gameplay](./assets/gameplay.png)
+![Live gameplay showing a Lantern Rifle hit on a Prowler in the Hub](./assets/hub-gameplay.png)
 
 A single-player, real-time 3D first-person adventure built for the browser with **Three.js**, **TypeScript**, and **Vite**.
 
@@ -8,9 +8,11 @@ Sprint through a stylized storybook fortress maze, defeat the monsters guarding 
 
 ### Visual Progress & Target Concept
 
-| Live In-Game Render (`Three.js`) | Visual Target Concept (AI Reference) |
+The Hub uses cool slate stone, staggered flagstones, and a warm pool of light beneath the central lantern. The live capture shows the Prowler raising its arms for a melee attack as a Lantern Rifle shot lands, with the purple Vault gate behind it.
+
+| Live Hub Gameplay (Three.js) | AI Concept Reference |
 | :---: | :---: |
-| ![Live Gameplay](./assets/gameplay.png) | ![Target Concept](./assets/demo.jpg) |
+| ![Prowler hit in the updated Hub](./assets/hub-gameplay.png) | ![AI concept for the Hub and Lantern Rifle](./assets/demo.jpg) |
 
 ---
 
@@ -62,7 +64,7 @@ npm run typecheck   # Run TypeScript compiler checks (tsc --noEmit)
 npm test            # Run unit tests (Vitest)
 npm run build       # Build static production bundle to dist/
 npm run preview     # Preview the production bundle locally
-npm run screenshot  # Capture a live 1280x720 gameplay screenshot from dist/
+npm run screenshot -- assets/hub-gameplay.png  # Refresh the README capture after building
 ```
 
 ### Deploy Anywhere
@@ -76,7 +78,7 @@ Running `npm run build` outputs a self-contained static bundle in `dist/` (using
 ```text
 .
 ├── assets/
-│   ├── gameplay.png            # Live Three.js gameplay screenshot
+│   ├── hub-gameplay.png        # Live Hub combat screenshot
 │   └── demo.jpg                # AI-generated visual target concept
 ├── scripts/
 │   └── capture-screenshot.mjs  # Headless browser WebGL screenshot capture tool
