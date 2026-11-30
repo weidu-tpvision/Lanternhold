@@ -67,6 +67,7 @@ export const SPITTER = {
   detectRange: 16.0, // m
   preferredFireRange: 13.5, // m
   windupSeconds: 1.0,
+  releaseCueSeconds: 0.26,
   recoverySeconds: 0.85,
   orbSpeed: 6.0, // m/s
   orbRadius: 0.24, // m

@@ -40,7 +40,9 @@ The Hub uses cool slate stone, staggered flagstones, and a warm pool of light be
 | Toggle Minimap | `M` |
 | Pause & Settings | `Esc` |
 
-In the Vault, step out of the Guardian's lit charge path. If it hits a pillar or wall, its back crystal lights up and takes extra damage for a short time.
+- **Blue Cistern.** Circle the basin to take on the two Prowlers from different sides.
+- **Amber Forge.** The Spitter's charge ring flashes just before it fires. Use a pillar to break its line of sight and cool the rifle while the Prowler closes in.
+- **Vault.** Step out of the Guardian's lit charge path. If it hits stone, its back crystal lights up and takes extra damage for a short time.
 
 ---
 

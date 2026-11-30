@@ -176,7 +176,10 @@ export class Game {
         enemy = new VaultGuardian(spec.id, spec.x, spec.z, spec.zone, spec.patrolPoints);
         break;
       case 'prowler':
-        enemy = new Prowler(spec.id, spec.x, spec.z, options);
+        enemy = new Prowler(spec.id, spec.x, spec.z, {
+          ...options,
+          sightObstacleHeight: spec.sightObstacleHeight,
+        });
         break;
       case 'spitter':
         enemy = new Spitter(spec.id, spec.x, spec.z, options);
@@ -779,6 +782,7 @@ export class Game {
     }
 
     this.effects.step(dt);
+    this.level.stepAtmosphere(dt);
     this.ui.stepEffects(dt);
   }
 

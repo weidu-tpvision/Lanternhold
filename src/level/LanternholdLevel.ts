@@ -17,6 +17,8 @@ import {
   type BrickTextureSet,
 } from './ProceduralTextures';
 
+const CISTERN_BASIN = { x: -10, z: 20.25, width: 3.8, depth: 5.0, height: 0.9 };
+
 let cachedLevelTextures: {
   woodTex: BrickTextureSet;
   contactShadowTex: THREE.CanvasTexture;
@@ -114,7 +116,8 @@ export type LevelEnemySpec = {
   patrolPoints?: Vec2XZ[];
 } & (
   | { kind: 'guardian'; zone: EnemyZoneBounds }
-  | { kind: 'prowler' | 'spitter'; zone?: EnemyZoneBounds }
+  | { kind: 'prowler'; zone?: EnemyZoneBounds; sightObstacleHeight?: number }
+  | { kind: 'spitter'; zone?: EnemyZoneBounds }
 );
 
 export interface VaultSocketVisuals {
@@ -148,6 +151,7 @@ export interface LanternholdLevelData {
   mara: MaraCellAndGuide;
   enemySpecs: LevelEnemySpec[];
   medkitSpawns: MedkitSpawnSpec[];
+  stepAtmosphere: (dt: number) => void;
 }
 
 export function buildLanternholdLevel(): LanternholdLevelData {
@@ -158,8 +162,8 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const HUB_STONE = 0x63789a;
   const DARK_STONE = 0x5c6882;
   const PILLAR_STONE = 0x667da1;
-  const CISTERN_WALL = 0x5891b8;
-  const FORGE_WALL = 0xa86f58;
+  const CISTERN_WALL = 0x587992;
+  const FORGE_WALL = 0xa6816d;
   const VAULT_WALL = 0x726799;
   const SERVICE_WALL = 0x857d6e;
 
@@ -292,8 +296,8 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     // East wall with 3.5 m Wing Connector opening (z: 18.25..21.75)
     { x: -3.0, z: 16.125, width: 1, depth: 4.25, height: WALL_H, color: CISTERN_WALL },
     { x: -3.0, z: 23.875, width: 1, depth: 4.25, height: WALL_H, color: CISTERN_WALL },
-    // Low central Blue Cistern Basin (0.9 m high: circle around and shoot over)
-    { x: -10.0, z: 20.0, width: 3.0, depth: 3.0, height: 0.9, color: 0x2c82b5 },
+    // Two routes around the basin, with a clear shot over its rim.
+    { ...CISTERN_BASIN, color: 0x2c82b5 },
 
     // === AMBER FORGE WING (South-East, x: 3.5..16, z: 14..26) ===
     { x: 3.125, z: 13.5, width: 1.25, depth: 1, height: WALL_H, color: FORGE_WALL },
@@ -303,9 +307,9 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     // West wall with 3.5 m Wing Connector opening (z: 18.25..21.75)
     { x: 3.0, z: 16.125, width: 1, depth: 4.25, height: WALL_H, color: FORGE_WALL },
     { x: 3.0, z: 23.875, width: 1, depth: 4.25, height: WALL_H, color: FORGE_WALL },
-    // Forge cover pillars for dodging Spitter orbs
-    { x: 7.5, z: 17.4, width: 1.4, depth: 1.4, height: WALL_H, color: 0x6b5349 },
-    { x: 7.5, z: 22.6, width: 1.4, depth: 1.4, height: WALL_H, color: 0x6b5349 },
+    // Stagger the pillars so each one covers a different angle across the Forge.
+    { x: 8.2, z: 17.55, width: 1.5, depth: 1.5, height: WALL_H, color: 0x6b5349 },
+    { x: 8.85, z: 22.1, width: 1.5, depth: 1.5, height: WALL_H, color: 0x6b5349 },
     { x: 12.0, z: 20.0, width: 1.6, depth: 1.6, height: 1.15, color: 0x574843 },
 
     // === WING CONNECTOR (x: -2.5..2.5, z: 18.25..21.75 — meets Cistern & Forge cleanly) ===
@@ -755,18 +759,47 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   addFloorStrip(0, -11.5, 3.6, 0.28, 0xc792ff); // Vault Checkpoint threshold line
 
   // === STORYBOOK PROPS: CISTERN WATER, FORGE EMBERS, CEILING BEAMS & COURTYARD TREES ===
-  // Shimmering water surface atop the Blue Cistern basin
+  const basin = CISTERN_BASIN;
+  const rimWidth = 0.16;
+  const rimInset = 0.012;
+  const rimMat = getMat(0x68869e);
+  const shortRim = new THREE.BoxGeometry(basin.width - 2 * rimInset, 0.13, rimWidth);
+  const longRim = new THREE.BoxGeometry(rimWidth, 0.13, basin.depth - 2 * (rimWidth + rimInset));
+  for (const side of [-1, 1]) {
+    const end = new THREE.Mesh(shortRim, rimMat);
+    end.position.set(basin.x, basin.height - 0.015, basin.z + side * ((basin.depth - rimWidth) / 2 - rimInset));
+    end.receiveShadow = true;
+    const edge = new THREE.Mesh(longRim, rimMat);
+    edge.position.set(basin.x + side * ((basin.width - rimWidth) / 2 - rimInset), basin.height - 0.015, basin.z);
+    edge.receiveShadow = true;
+    group.add(end, edge);
+  }
+
+  // Water sits just above the basin mesh and inside the stone rim.
   const cisternWater = new THREE.Mesh(
-    new THREE.BoxGeometry(2.55, 0.08, 2.55),
+    new THREE.PlaneGeometry(basin.width - 2 * rimWidth - rimInset, basin.depth - 2 * rimWidth - rimInset),
     new THREE.MeshStandardMaterial({
-      color: 0x56cfe1,
+      color: 0x3591af,
       emissive: 0x1a759f,
-      emissiveIntensity: 0.9,
-      roughness: 0.2,
+      emissiveIntensity: 0.55,
+      roughness: 0.34,
     }),
   );
-  cisternWater.position.set(-10.0, 0.92, 20.0);
+  cisternWater.rotation.x = -Math.PI / 2;
+  cisternWater.position.set(basin.x, basin.height + 0.004, basin.z);
+  cisternWater.receiveShadow = true;
   group.add(cisternWater);
+
+  const rippleGeo = new THREE.RingGeometry(0.94, 1.0, 32).rotateX(-Math.PI / 2);
+  const cisternRipples = [-0.95, 0.45, 0.95].map((zOffset) => {
+    const ripple = new THREE.Mesh(
+      rippleGeo,
+      new THREE.MeshBasicMaterial({ color: 0x9de8ef, transparent: true, depthWrite: false }),
+    );
+    ripple.position.set(basin.x, basin.height + 0.012, basin.z + zOffset);
+    group.add(ripple);
+    return ripple;
+  });
 
   // Glowing amber embers atop the Forge anvil/hearth
   const forgeEmbers = new THREE.Mesh(
@@ -781,6 +814,50 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   forgeEmbers.position.set(12.0, 1.48, 20.0);
   forgeEmbers.scale.set(1.2, 0.7, 1.2);
   group.add(forgeEmbers);
+
+  const sparkCount = 24;
+  const forgeSparks = new THREE.InstancedMesh(
+    new THREE.OctahedronGeometry(0.055),
+    new THREE.MeshBasicMaterial(),
+    sparkCount,
+  );
+  forgeSparks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  forgeSparks.boundingSphere = new THREE.Sphere(new THREE.Vector3(12, 2.5, 20), 2.9);
+  const sparkTint = new THREE.Color();
+  for (let i = 0; i < sparkCount; i++) {
+    sparkTint.setHex(i % 3 === 0 ? 0xffc460 : 0xe77832).multiplyScalar(1.4);
+    forgeSparks.setColorAt(i, sparkTint);
+  }
+  group.add(forgeSparks);
+
+  const sparkTransform = new THREE.Object3D();
+  let atmosphereTime = 0;
+  const stepAtmosphere = (dt: number) => {
+    atmosphereTime += dt;
+    for (let i = 0; i < cisternRipples.length; i++) {
+      const progress = (atmosphereTime / 3.8 + i / cisternRipples.length) % 1;
+      const ripple = cisternRipples[i];
+      ripple.scale.set(0.18 + progress * 1.16, 1, 0.18 + progress * 1.02);
+      ripple.material.opacity = Math.sin(progress * Math.PI) * 0.38;
+    }
+
+    for (let i = 0; i < sparkCount; i++) {
+      const progress = (atmosphereTime * (0.32 + (i % 5) * 0.035) + i * 0.618) % 1;
+      const angle = i * 2.4 + progress * 1.35;
+      const drift = 0.26 + progress * (0.48 + (i % 4) * 0.13);
+      sparkTransform.position.set(
+        12 + Math.cos(angle) * drift - progress * 0.36,
+        1.49 + progress * 2.35,
+        20 + Math.sin(angle) * drift,
+      );
+      sparkTransform.rotation.set(progress * 2.4, angle, i);
+      sparkTransform.scale.setScalar(Math.sin(progress * Math.PI) * (0.52 + (i % 4) * 0.16));
+      sparkTransform.updateMatrix();
+      forgeSparks.setMatrixAt(i, sparkTransform.matrix);
+    }
+    forgeSparks.instanceMatrix.needsUpdate = true;
+  };
+  stepAtmosphere(0);
 
   // Chunky warm honey-oak wooden ceiling rafters + angled diagonal knee braces across Hub and Vault
   const beamMat = new THREE.MeshStandardMaterial({
@@ -1077,8 +1154,8 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   addLight(0x52c7ff, 3, 3.5, -5.5, 2.8, 7.55);
   addLight(0xffb95e, 3, 3.5, 5.5, 2.8, 7.55);
   addLight(0xffe0a3, 13, 8, -11.5, 3.2, 0); // Entrance hall
-  addLight(0x4fc3f7, 38, 24, -10, 3.3, 20); // Cistern
-  addLight(0xff8c42, 38, 24, 10, 3.3, 20); // Forge
+  addLight(0x88d6f1, 26, 17, -10, 2.8, 20.25); // Cistern
+  addLight(0xffb477, 27, 15, 11.6, 2.7, 20); // Forge hearth
   addLight(0xffe0a3, 15, 13, 0, 3.1, 20); // Wing connector
   addLight(0xc792ff, 44, 24, 0, 3.4, -19.5, true); // Vault with soft shadows
   addLight(0xa8ffcf, 36, 20, -18.5, 4.0, 0); // Outdoor victory courtyard
@@ -1117,24 +1194,26 @@ export function buildLanternholdLevel(): LanternholdLevelData {
       id: 'cistern-p1',
       encounterId: 'cistern',
       kind: 'prowler',
-      x: -13.2,
-      z: 18.0,
+      x: -13.6,
+      z: 18.9,
       zone: cisternZone,
+      sightObstacleHeight: CISTERN_BASIN.height,
       patrolPoints: [
-        { x: -13.5, z: 16.5 },
-        { x: -13.5, z: 23.0 },
+        { x: -13.6, z: 18.9 },
+        { x: -13.6, z: 22.3 },
       ],
     },
     {
       id: 'cistern-p2',
       encounterId: 'cistern',
       kind: 'prowler',
-      x: -6.8,
-      z: 23.2,
+      x: -6.15,
+      z: 23.5,
       zone: cisternZone,
+      sightObstacleHeight: CISTERN_BASIN.height,
       patrolPoints: [
-        { x: -6.5, z: 23.5 },
-        { x: -12.5, z: 23.5 },
+        { x: -6.15, z: 21.65 },
+        { x: -6.15, z: 24.1 },
       ],
     },
     // Forge: 1 Spitter + 1 Prowler
@@ -1142,24 +1221,24 @@ export function buildLanternholdLevel(): LanternholdLevelData {
       id: 'forge-s1',
       encounterId: 'forge',
       kind: 'spitter',
-      x: 13.6,
-      z: 20.0,
+      x: 13.5,
+      z: 24.3,
       zone: forgeZone,
       patrolPoints: [
-        { x: 14.0, z: 17.5 },
-        { x: 14.0, z: 22.5 },
+        { x: 13.5, z: 24.3 },
+        { x: 11.0, z: 24.3 },
       ],
     },
     {
       id: 'forge-p1',
       encounterId: 'forge',
       kind: 'prowler',
-      x: 9.8,
-      z: 23.5,
+      x: 5.1,
+      z: 23.2,
       zone: forgeZone,
       patrolPoints: [
-        { x: 9.8, z: 24.0 },
-        { x: 5.5, z: 24.0 },
+        { x: 5.1, z: 21.8 },
+        { x: 6.8, z: 24.1 },
       ],
     },
     // Vault Guardian
@@ -1224,5 +1303,6 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     mara,
     enemySpecs,
     medkitSpawns,
+    stepAtmosphere,
   };
 }

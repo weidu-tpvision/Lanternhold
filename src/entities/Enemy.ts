@@ -45,6 +45,7 @@ export interface ProwlerOptions {
   stars?: number;
   zone?: EnemyZoneBounds;
   patrolPoints?: Vec2XZ[];
+  sightObstacleHeight?: number;
 }
 
 export interface SpitterOptions {
@@ -320,6 +321,7 @@ export abstract class Enemy {
 export class Prowler extends Enemy {
   protected readonly armsGroup: THREE.Group;
   private readonly scaleFactor: number;
+  private readonly sightObstacleHeight?: number;
 
   constructor(id: string, x: number, z: number, options: ProwlerOptions = {}) {
     const scale = options.scale ?? 1.0;
@@ -340,6 +342,7 @@ export class Prowler extends Enemy {
       patrolPoints: options.patrolPoints,
     });
     this.scaleFactor = scale;
+    this.sightObstacleHeight = options.sightObstacleHeight;
     this.armsGroup = this.buildMesh();
     this.visualRoot.scale.setScalar(this.scaleFactor);
   }
@@ -481,7 +484,7 @@ export class Prowler extends Enemy {
       ctx.playerAlive &&
       distToPlayer <= PROWLER.detectRange &&
       this.isInsideZone(ctx.playerX, ctx.playerZ) &&
-      hasLineOfSight2D(this.x, this.z, ctx.playerX, ctx.playerZ, ctx.colliders);
+      hasLineOfSight2D(this.x, this.z, ctx.playerX, ctx.playerZ, ctx.colliders, this.sightObstacleHeight);
 
     if (canSeePlayer) {
       this.lastKnownPlayerPos = { x: ctx.playerX, z: ctx.playerZ };
@@ -506,7 +509,7 @@ export class Prowler extends Enemy {
         if (
           ctx.playerAlive &&
           swingDist <= meleeReach &&
-          hasLineOfSight2D(this.x, this.z, ctx.playerX, ctx.playerZ, ctx.colliders)
+          hasLineOfSight2D(this.x, this.z, ctx.playerX, ctx.playerZ, ctx.colliders, this.sightObstacleHeight)
         ) {
           ctx.onMeleeHitPlayer(PROWLER.damage);
         }
@@ -727,6 +730,15 @@ export class VaultGuardian extends Prowler {
 
 export class Spitter extends Enemy {
   private readonly orbCore: THREE.Mesh;
+  private readonly windupRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.39, 0.025, 6, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xffc7ec,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
 
   constructor(id: string, x: number, z: number, options: SpitterOptions = {}) {
     super({
@@ -746,6 +758,16 @@ export class Spitter extends Enemy {
       patrolPoints: options.patrolPoints,
     });
     this.orbCore = this.buildMesh();
+    this.windupRing.position.copy(this.orbCore.position);
+    this.windupRing.position.z += 0.12;
+    this.windupRing.visible = false;
+    this.visualRoot.add(this.windupRing);
+  }
+
+  public override applyDamage(amount: number, attackerX: number, attackerZ: number) {
+    const result = super.applyDamage(amount, attackerX, attackerZ);
+    if (result.defeatedNow) this.windupRing.visible = false;
+    return result;
   }
 
   private buildMesh(): THREE.Mesh {
@@ -804,9 +826,14 @@ export class Spitter extends Enemy {
       const progress = 1 - Math.max(0, this.stateTimer / SPITTER.windupSeconds);
       this.orbCore.scale.setScalar(1 + progress * 1.15);
       this.accentMat.emissiveIntensity = 1.1 + progress * 3.0;
+      const flash = Math.max(0, 1 - this.stateTimer / SPITTER.releaseCueSeconds);
+      this.windupRing.visible = flash > 0;
+      this.windupRing.scale.setScalar(1.7 - flash * 0.35);
+      this.windupRing.material.opacity = flash;
 
       if (this.stateTimer <= 0) {
-        if (ctx.playerAlive) {
+        // A player who breaks the firing lane during the windup has earned a cooling window.
+        if (hasLOS) {
           const dx = ctx.playerX - this.x;
           const dz = ctx.playerZ - this.z;
           const len = Math.hypot(dx, dz) || 1;
@@ -819,6 +846,7 @@ export class Spitter extends Enemy {
           );
           ctx.onSpitterFire();
         }
+        this.windupRing.visible = false;
         this.orbCore.scale.setScalar(0.5);
         this.accentMat.emissiveIntensity = 0.6;
         this.state = 'recovery';
