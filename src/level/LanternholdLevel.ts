@@ -339,6 +339,9 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     { x: 16.0, z: -9.5, width: 1, depth: 22.5, height: WALL_H, color: SERVICE_WALL },
     { x: 10.0, z: -2.25, width: 2, depth: 1, height: WALL_H, color: SERVICE_WALL },
     { x: 12.75, z: 2.25, width: 7.5, depth: 1, height: WALL_H, color: SERVICE_WALL },
+    // Alternate cover on the two sides of the Spitter's firing lane.
+    { x: 12.56, z: -11.4, width: 0.85, depth: 1.35, height: 2.35, color: SERVICE_WALL },
+    { x: 15.0, z: -8.3, width: 0.85, depth: 1.35, height: 1.8, color: SERVICE_WALL },
   ];
 
   const materialCache = new Map<number, THREE.MeshStandardMaterial>();
@@ -1000,43 +1003,70 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   });
   const walkwayShelf = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 20.5), walkwayMat);
   walkwayShelf.position.set(15.1, 2.05, -9.5);
-  group.add(walkwayShelf);
+  const approachShelf = new THREE.Mesh(new THREE.BoxGeometry(5.75, 0.2, 0.8), walkwayMat);
+  approachShelf.position.set(11.825, 2.05, -19);
+  const hubShelf = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.2, 0.8), walkwayMat);
+  hubShelf.position.set(11.95, 2.05, 0);
+  group.add(walkwayShelf, approachShelf, hubShelf);
 
-  const serviceLanternPositions: Vec2XZ[] = [
-    { x: 13.75, z: -19.0 },
-    { x: 13.75, z: -12.5 },
-    { x: 13.75, z: -5.5 },
-    { x: 10.5, z: 0 },
+  const maraRoute = [
+    { x: 6.5, z: -19, beacon: { x: 7.2, z: -19, yaw: Math.PI / 2, light: false } },
+    { x: 14.9, z: -19, beacon: { x: 13.5, z: -18.65, yaw: 0, light: true } },
+    { x: 14.9, z: -12.5, beacon: { x: 13.75, z: -12.5, yaw: 0, light: true } },
+    { x: 14.9, z: -6, beacon: { x: 13.3, z: -5.5, yaw: 0, light: true } },
+    { x: 14.9, z: 0, beacon: { x: 12.9, z: 0, yaw: -Math.PI / 2, light: true } },
+    { x: 9.5, z: 0, beacon: { x: 9.45, z: 0, yaw: -Math.PI / 2, light: false } },
   ];
-  const serviceLanterns: ServiceLantern[] = [];
-  for (const pos of serviceLanternPositions) {
+
+  const arrowShape = new THREE.Shape();
+  arrowShape.moveTo(-0.45, 0.18);
+  arrowShape.lineTo(0, -0.37);
+  arrowShape.lineTo(0.45, 0.18);
+  arrowShape.lineTo(0.31, 0.33);
+  arrowShape.lineTo(0, -0.05);
+  arrowShape.lineTo(-0.31, 0.33);
+  arrowShape.closePath();
+  const arrowGeo = new THREE.ShapeGeometry(arrowShape).rotateX(-Math.PI / 2);
+  const bulbGeo = new THREE.OctahedronGeometry(0.24);
+  const capGeo = new THREE.CylinderGeometry(0.13, 0.19, 0.14, 6);
+  const capMat = getMat(0x75604a);
+
+  const serviceLanterns: ServiceLantern[] = maraRoute.map(({ beacon }, routeIndex) => {
     const bulbMat = new THREE.MeshStandardMaterial({
       color: 0xfff3c4,
       emissive: 0xffa93a,
-      emissiveIntensity: 0.2,
+      emissiveIntensity: 0.14,
       flatShading: true,
     });
-    const bulb = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), bulbMat);
-    bulb.position.set(pos.x, 3.6, pos.z);
-    group.add(bulb);
+    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+    bulb.position.set(beacon.x, 3.43, beacon.z);
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.set(beacon.x, 3.69, beacon.z);
+    const arrowMat = new THREE.MeshBasicMaterial({
+      color: 0xffce70,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+    arrow.position.set(beacon.x, 0.042, beacon.z);
+    arrow.rotation.y = beacon.yaw;
+    group.add(bulb, cap, arrow);
 
-    const light = new THREE.PointLight(0xffbe5c, 0, 12, 1.5);
-    light.position.set(pos.x, 3.4, pos.z);
-    group.add(light);
+    const light = beacon.light ? new THREE.PointLight(0xffc270, 0, 9.5, 1.5) : null;
+    if (light) {
+      light.position.set(beacon.x, 3.18, beacon.z);
+      group.add(light);
+    }
 
-    serviceLanterns.push({ x: pos.x, z: pos.z, light, bulbMat, lit: false });
-  }
+    return { routeIndex, light, bulbMat, arrowMat, glow: 0 };
+  });
 
   // === PRINCESS MARA CELL & ESCAPE WALKWAY ROUTE ===
   const mara = new MaraCellAndGuide(
     0,
     -24.2,
-    [
-      { x: 6.5, z: -19.0 },
-      { x: 14.9, z: -19.0 },
-      { x: 14.9, z: 0 },
-      { x: 9.5, z: 0 },
-    ],
+    maraRoute,
     serviceLanterns,
   );
   group.add(mara.group);
@@ -1174,6 +1204,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const cisternZone: EnemyZoneBounds = { minX: -15.6, maxX: -3.8, minZ: 14.4, maxZ: 25.6 };
   const forgeZone: EnemyZoneBounds = { minX: 3.8, maxX: 15.6, minZ: 14.4, maxZ: 25.6 };
   const vaultZone: EnemyZoneBounds = { minX: -7.5, maxX: 7.5, minZ: -25.4, maxZ: -13.4 };
+  const serviceZone: EnemyZoneBounds = { minX: 12.2, maxX: 15.25, minZ: -18.8, maxZ: 1.05 };
 
   const enemySpecs: LevelEnemySpec[] = [
     // Hub: 1 isolated melee Prowler
@@ -1254,31 +1285,31 @@ export function buildLanternholdLevel(): LanternholdLevelData {
         { x: 3.2, z: -19.2 },
       ],
     },
-    // Escape: 1 Prowler + 1 Spitter spawned in Hub once Mara is freed
+    // The service sentry and the Hub guard create two fights along the escape.
     {
       id: 'escape-p1',
       encounterId: 'escape',
       kind: 'prowler',
-      x: -1.5,
-      z: -4.2,
+      x: -5.25,
+      z: 1.15,
       spawnOnEscape: true,
       zone: hubZone,
       patrolPoints: [
-        { x: 0, z: -2.0 },
-        { x: 0, z: 2.0 },
+        { x: -5.25, z: 1.15 },
+        { x: -5.25, z: -1.8 },
       ],
     },
     {
       id: 'escape-s1',
       encounterId: 'escape',
       kind: 'spitter',
-      x: -5.6,
-      z: 2.4,
+      x: 13.7,
+      z: -5.8,
       spawnOnEscape: true,
-      zone: hubZone,
+      zone: serviceZone,
       patrolPoints: [
-        { x: -5.8, z: -1.8 },
-        { x: -5.8, z: 2.4 },
+        { x: 13.7, z: -5.8 },
+        { x: 13.7, z: -3.1 },
       ],
     },
   ];

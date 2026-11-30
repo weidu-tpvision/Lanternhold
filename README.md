@@ -43,6 +43,7 @@ The Hub uses cool slate stone, staggered flagstones, and a warm pool of light be
 - **Blue Cistern.** Circle the basin to take on the two Prowlers from different sides.
 - **Amber Forge.** The Spitter's charge ring flashes just before it fires. Use a pillar to break its line of sight and cool the rifle while the Prowler closes in.
 - **Vault.** Step out of the Guardian's lit charge path. If it hits stone, its back crystal lights up and takes extra damage for a short time.
+- **Escape.** Follow Mara's lanterns through the service passage. Sprint between pieces of cover to reach the Spitter, then return to the Hub for the final guard.
 
 ---
 

@@ -265,11 +265,11 @@ export class SealPedestal {
 }
 
 export interface ServiceLantern {
-  x: number;
-  z: number;
-  light: THREE.PointLight;
+  routeIndex: number;
+  light: THREE.PointLight | null;
   bulbMat: THREE.MeshStandardMaterial;
-  lit: boolean;
+  arrowMat: THREE.MeshBasicMaterial;
+  glow: number;
 }
 
 export class MaraCellAndGuide {
@@ -404,6 +404,7 @@ export class MaraCellAndGuide {
     this.barsGroup.visible = false;
     this.collider.active = false;
     this.routeIndex = 0;
+    this.stepLanterns(0);
   }
 
   public getPosition(): { x: number; z: number } {
@@ -453,18 +454,22 @@ export class MaraCellAndGuide {
       this.maraGroup.position.y = 2.15 + Math.sin(this.animTime * 3) * 0.06;
     }
 
-    // Light nearby service passage lanterns
+    this.stepLanterns(dt);
+  }
+
+  private stepLanterns(dt: number): void {
+    const currentIndex = Math.min(this.routeIndex, this.route.length - 1);
     for (const lantern of this.lanterns) {
-      if (lantern.lit) continue;
-      const d = Math.hypot(
-        lantern.x - this.maraGroup.position.x,
-        lantern.z - this.maraGroup.position.z,
-      );
-      if (d < 4.5) {
-        lantern.lit = true;
-        lantern.light.intensity = 18;
-        lantern.bulbMat.emissiveIntensity = 2.2;
+      if (lantern.routeIndex > currentIndex) {
+        lantern.arrowMat.opacity = 0.18; // Keep a faint route visible if the player sprints ahead.
+        continue;
       }
+      lantern.glow = Math.min(1, lantern.glow + dt * 3);
+      const current = lantern.routeIndex === currentIndex;
+      const highlight = current ? 0.16 * (1 + Math.sin(this.animTime * 5)) : 0;
+      lantern.bulbMat.emissiveIntensity = 0.14 + lantern.glow * (2.1 + highlight);
+      lantern.arrowMat.opacity = 0.18 + lantern.glow * (0.34 + highlight);
+      if (lantern.light) lantern.light.intensity = lantern.glow * (12 + highlight * 4);
     }
   }
 }

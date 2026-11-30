@@ -108,6 +108,8 @@ describe('RunState progression', () => {
     run.tryFreeMara();
     run.recordEnemyDefeated('escape', 'esc-p1', 1);
     expect(run.stars).toBe(9);
+    expect(run.exitOpen).toBe(false);
+    expect(run.getObjectiveText()).toContain('One guard remains');
     run.markLost();
 
     // Retry from Vault checkpoint

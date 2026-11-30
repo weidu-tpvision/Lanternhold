@@ -213,7 +213,9 @@ export class RunState {
     }
     // escaping
     if (!this.exitOpen) {
-      return 'Follow Mara’s lanterns and defeat the monsters guarding the exit';
+      return this.encounters.escape.remainingCount === 1
+        ? 'One guard remains. Defeat it to open the exit.'
+        : 'Follow Mara’s lanterns and defeat both exit guards';
     }
     return 'The exit gate is open — escape Lanternhold with Mara!';
   }
