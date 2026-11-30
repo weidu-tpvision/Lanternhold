@@ -85,6 +85,15 @@ export const VAULT_GUARDIAN = {
   maxHealth: 125,
   scale: 1.35,
   stars: 3,
+  minChargeRange: 2.8,
+  maxChargeRange: 11,
+  chargeSpeed: 12,
+  chargeDamage: 22,
+  windupSeconds: 1.05,
+  stunSeconds: 1.9,
+  recoverySeconds: 1.0,
+  armorDamageScale: 0.44,
+  weakPointDamageScale: 2.2,
 } as const;
 
 export const INTERACT = {

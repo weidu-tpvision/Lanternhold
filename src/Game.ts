@@ -4,11 +4,12 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { SoundEngine } from './audio/SoundEngine';
-import { INTERACT, MEDKIT, RIFLE, SIMULATION, SPITTER } from './config/balance';
-import { Prowler, Spitter, type Enemy } from './entities/Enemy';
+import { INTERACT, MEDKIT, RIFLE, SIMULATION, SPITTER, VAULT_GUARDIAN } from './config/balance';
+import { Prowler, Spitter, VaultGuardian, type Enemy } from './entities/Enemy';
 import type { InteractTarget } from './entities/Interactables';
 import { Player, type MovementInput } from './entities/Player';
 import type { EncounterId } from './game/Encounter';
+import type { GuardianChargeEvent } from './game/GuardianCharge';
 import { RunState, type SealId } from './game/RunState';
 import { loadSettings, saveSettings, type UserSettings } from './game/Settings';
 import {
@@ -168,19 +169,19 @@ export class Game {
   }
 
   private spawnEnemyFromSpec(spec: LevelEnemySpec): void {
-    const enemy: Enemy =
-      spec.kind === 'prowler'
-        ? new Prowler(spec.id, spec.x, spec.z, {
-            maxHealth: spec.maxHealth,
-            scale: spec.scale,
-            stars: spec.stars,
-            zone: spec.zone,
-            patrolPoints: spec.patrolPoints,
-          })
-        : new Spitter(spec.id, spec.x, spec.z, {
-            zone: spec.zone,
-            patrolPoints: spec.patrolPoints,
-          });
+    const options = { zone: spec.zone, patrolPoints: spec.patrolPoints };
+    let enemy: Enemy;
+    switch (spec.kind) {
+      case 'guardian':
+        enemy = new VaultGuardian(spec.id, spec.x, spec.z, spec.zone, spec.patrolPoints);
+        break;
+      case 'prowler':
+        enemy = new Prowler(spec.id, spec.x, spec.z, options);
+        break;
+      case 'spitter':
+        enemy = new Spitter(spec.id, spec.x, spec.z, options);
+        break;
+    }
     this.enemies.push(enemy);
     this.enemyEncounterMap.set(spec.id, spec.encounterId);
     this.scene.add(enemy.group);
@@ -576,13 +577,16 @@ export class Game {
     const worldHit = raycastWorld(origin, dir, this.level.colliders, RIFLE.maxRange);
     let nearestDist = worldHit.distance;
     let hitEnemy: Enemy | null = null;
+    let weakPointHit = false;
 
     for (const enemy of this.enemies) {
       if (!enemy.isAlive) continue;
-      const t = rayVsCylinderY(origin, dir, enemy.getHurtbox(), nearestDist);
+      const weak = enemy instanceof VaultGuardian ? enemy.getWeakPointHit(origin, dir, nearestDist) : null;
+      const t = weak ?? rayVsCylinderY(origin, dir, enemy.getHurtbox(), nearestDist);
       if (t !== null && t < nearestDist) {
         nearestDist = t;
         hitEnemy = enemy;
+        weakPointHit = weak !== null;
       }
     }
 
@@ -599,11 +603,20 @@ export class Game {
     this.sound.playRifleShot();
 
     if (hitEnemy) {
-      this.effects.spawnImpactSparks(impactPoint, 0xffe082, 8);
+      const armored = hitEnemy instanceof VaultGuardian && !weakPointHit;
+      const color = weakPointHit ? 0x79f5ff : armored ? 0xc3b7dc : 0xffe082;
+      this.effects.spawnImpactSparks(impactPoint, color, weakPointHit ? 12 : 8);
       this.ui.triggerHitConfirm();
-      this.sound.playHitConfirm();
+      if (weakPointHit) {
+        this.sound.playGuardianWeakPointHit();
+      } else {
+        this.sound.playHitConfirm();
+      }
 
-      const dmgRes = hitEnemy.applyDamage(RIFLE.damage, this.player.x, this.player.z);
+      let damage: number = RIFLE.damage;
+      if (armored) damage *= VAULT_GUARDIAN.armorDamageScale;
+      if (weakPointHit) damage *= VAULT_GUARDIAN.weakPointDamageScale;
+      const dmgRes = hitEnemy.applyDamage(damage, this.player.x, this.player.z);
       if (dmgRes.defeatedNow) {
         const encId = this.enemyEncounterMap.get(hitEnemy.id);
         if (encId) {
@@ -633,6 +646,23 @@ export class Game {
       }
     } else if (worldHit.hitWorld) {
       this.effects.spawnImpactSparks(impactPoint, 0xffb84d, 5);
+    }
+  }
+
+  private handleGuardianCharge(event: GuardianChargeEvent, x: number, z: number): void {
+    switch (event) {
+      case 'windup':
+        this.sound.playGuardianWindup();
+        this.ui.showEventToast('Guardian charging! Dodge out of the lit path.', VAULT_GUARDIAN.windupSeconds + 0.3);
+        break;
+      case 'launch':
+        this.sound.playProwlerSwing();
+        break;
+      case 'crash':
+        this.sound.playGuardianCrash();
+        this.effects.spawnImpactSparks(new THREE.Vector3(x, 0.95, z), 0xcfb8b0, 10);
+        this.ui.showEventToast('Shoot the glowing crystal on its back!', VAULT_GUARDIAN.stunSeconds);
+        break;
     }
   }
 
@@ -710,6 +740,7 @@ export class Game {
         onProwlerSwing: () => this.sound.playProwlerSwing(),
         onSpitterWindup: () => this.sound.playSpitterWindup(),
         onSpitterFire: () => this.sound.playSpitterFire(),
+        onGuardianCharge: (event, x, z) => this.handleGuardianCharge(event, x, z),
       });
     }
 

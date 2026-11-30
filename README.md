@@ -40,6 +40,8 @@ The Hub uses cool slate stone, staggered flagstones, and a warm pool of light be
 | Toggle Minimap | `M` |
 | Pause & Settings | `Esc` |
 
+In the Vault, step out of the Guardian's lit charge path. If it hits a pillar or wall, its back crystal lights up and takes extra damage for a short time.
+
 ---
 
 ## Quick Start

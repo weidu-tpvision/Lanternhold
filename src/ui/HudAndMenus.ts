@@ -359,10 +359,10 @@ export class HudAndMenus {
     this.starToastTimer = 1.15;
   }
 
-  public showEventToast(message: string): void {
+  public showEventToast(message: string, duration = 2.8): void {
     this.eventToastEl.textContent = message;
     this.eventToastEl.classList.remove('hidden');
-    this.eventToastTimer = 2.8;
+    this.eventToastTimer = duration;
   }
 
   public clearTransientFeedback(): void {

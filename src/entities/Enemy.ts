@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { ENEMY_COMMON, PROWLER, SPITTER } from '../config/balance';
+import { ENEMY_COMMON, PLAYER, PROWLER, SPITTER, VAULT_GUARDIAN } from '../config/balance';
+import { GuardianCharge, type GuardianChargeEvent } from '../game/GuardianCharge';
 import { createContactShadowTexture } from '../level/ProceduralTextures';
 import { moveWithSlide, type BoxCollider2D, type Vec2XZ } from '../physics/collision';
 import type { NavGrid } from '../physics/navgrid';
-import { hasLineOfSight2D, type CylinderHurtbox } from '../physics/raycast';
+import { hasLineOfSight2D, type CylinderHurtbox, type Vec3 } from '../physics/raycast';
 
 let sharedContactShadowTex: THREE.CanvasTexture | null = null;
 function getEnemyContactShadowTex(): THREE.CanvasTexture {
@@ -35,6 +36,7 @@ export interface EnemyStepContext {
   onProwlerSwing: () => void;
   onSpitterWindup: () => void;
   onSpitterFire: () => void;
+  onGuardianCharge: (event: GuardianChargeEvent, x: number, z: number) => void;
 }
 
 export interface ProwlerOptions {
@@ -316,7 +318,7 @@ export abstract class Enemy {
 }
 
 export class Prowler extends Enemy {
-  private readonly armsGroup: THREE.Group;
+  protected readonly armsGroup: THREE.Group;
   private readonly scaleFactor: number;
 
   constructor(id: string, x: number, z: number, options: ProwlerOptions = {}) {
@@ -569,6 +571,156 @@ export class Prowler extends Enemy {
       }
     } else {
       this.state = 'patrol';
+    }
+  }
+}
+
+export class VaultGuardian extends Prowler {
+  private readonly charge = new GuardianCharge();
+  private readonly arena: EnemyZoneBounds;
+  private readonly lane: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
+  private readonly weakPoint: THREE.Mesh;
+  private readonly aimRay = new THREE.Ray();
+  private readonly weakPointSphere = new THREE.Sphere(new THREE.Vector3(), 0.30);
+  private readonly hitPoint = new THREE.Vector3();
+
+  constructor(id: string, x: number, z: number, arena: EnemyZoneBounds, patrolPoints?: Vec2XZ[]) {
+    super(id, x, z, {
+      maxHealth: VAULT_GUARDIAN.maxHealth,
+      scale: VAULT_GUARDIAN.scale,
+      stars: VAULT_GUARDIAN.stars,
+      zone: arena,
+      patrolPoints,
+    });
+    this.arena = arena;
+
+    const arrow = new THREE.Shape();
+    arrow.moveTo(-0.5, 0);
+    arrow.lineTo(0.5, 0);
+    arrow.lineTo(0.5, -0.85);
+    arrow.lineTo(0, -1);
+    arrow.lineTo(-0.5, -0.85);
+    arrow.closePath();
+    this.lane = new THREE.Mesh(
+      new THREE.ShapeGeometry(arrow).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xff9348, transparent: true, depthWrite: false }),
+    );
+    this.lane.position.y = 0.035;
+    this.lane.visible = false;
+    this.group.add(this.lane);
+
+    this.weakPoint = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.23),
+      new THREE.MeshStandardMaterial({
+        color: 0x79f5ff,
+        emissive: 0x35ccff,
+        emissiveIntensity: 2.8,
+        flatShading: true,
+      }),
+    );
+    this.weakPoint.position.set(0, 1.48, -0.47);
+    this.weakPoint.scale.set(1, 1.16, 0.85);
+    this.weakPoint.visible = false;
+    this.visualRoot.add(this.weakPoint);
+  }
+
+  public getWeakPointHit(origin: Vec3, dir: Vec3, maxDistance: number): number | null {
+    if (!this.weakPoint.visible) return null;
+    const fromFront = (origin.x - this.x) * Math.sin(this.yaw) +
+      (origin.z - this.z) * Math.cos(this.yaw);
+    if (fromFront >= 0) return null;
+
+    this.weakPoint.getWorldPosition(this.weakPointSphere.center);
+    this.aimRay.origin.set(origin.x, origin.y, origin.z);
+    this.aimRay.direction.set(dir.x, dir.y, dir.z);
+    const hit = this.aimRay.intersectSphere(this.weakPointSphere, this.hitPoint);
+    if (!hit) return null;
+    const distance = this.aimRay.origin.distanceTo(hit);
+    return distance < maxDistance ? distance : null;
+  }
+
+  public override applyDamage(amount: number, attackerX: number, attackerZ: number) {
+    const result = super.applyDamage(amount, attackerX, attackerZ);
+    if (result.defeatedNow) {
+      this.lane.visible = false;
+      this.weakPoint.visible = false;
+    }
+    return result;
+  }
+
+  protected override stepBehavior(ctx: EnemyStepContext): void {
+    const target = { x: ctx.playerX, z: ctx.playerZ };
+    const previousPhase = this.charge.phase;
+    if (previousPhase === 'ready') {
+      if (
+        (this.state === 'patrol' || this.state === 'chase') &&
+        ctx.playerAlive &&
+        this.isInsideZone(target.x, target.z) &&
+        hasLineOfSight2D(this.x, this.z, target.x, target.z, ctx.colliders) &&
+        this.charge.begin(this, target, this.collisionRadius, this.arena, ctx.colliders)
+      ) {
+        this.state = 'chase';
+        this.lastKnownPlayerPos = target;
+        this.investigateTimer = ENEMY_COMMON.investigateTimeoutSeconds;
+        this.yaw = this.charge.yaw;
+        this.lane.scale.set(2 * (this.collisionRadius + PLAYER.radius), 1, this.charge.distance);
+        this.lane.visible = true;
+        this.lane.material.opacity = 0.28;
+        this.visualRoot.position.y = 0;
+        ctx.onGuardianCharge('windup', this.x, this.z);
+      } else {
+        super.stepBehavior(ctx);
+      }
+      return;
+    }
+
+    const event = this.charge.step(ctx.dt, ctx.playerAlive ? target : null, this.collisionRadius);
+    this.x = this.charge.position.x;
+    this.z = this.charge.position.z;
+    this.lane.visible = this.charge.phase === 'windup';
+    this.weakPoint.visible = this.charge.phase === 'stunned';
+
+    switch (this.charge.phase) {
+      case 'windup': {
+        const progress = 1 - this.charge.remaining / VAULT_GUARDIAN.windupSeconds;
+        this.visualRoot.rotation.x = 0.38 * progress;
+        this.armsGroup.rotation.x = 0.9 * progress;
+        this.lane.material.opacity = 0.28 + progress * 0.30;
+        this.accentMat.emissiveIntensity = 1.4 + progress * 2.5;
+        break;
+      }
+      case 'charging':
+        this.visualRoot.rotation.x = 0.44;
+        this.armsGroup.rotation.x = 1.1;
+        break;
+      case 'stunned':
+        this.visualRoot.rotation.x = 0.26;
+        this.visualRoot.scale.y = VAULT_GUARDIAN.scale * 0.82;
+        this.armsGroup.rotation.x = -0.35;
+        this.accentMat.emissiveIntensity = 0.35;
+        this.weakPoint.rotation.y += ctx.dt * 2.4;
+        break;
+      case 'recovering':
+      case 'ready':
+        this.visualRoot.rotation.x = 0;
+        this.visualRoot.scale.y = VAULT_GUARDIAN.scale;
+        this.armsGroup.rotation.x = 0;
+        this.accentMat.emissiveIntensity = 1.1;
+        this.pathRefreshTimer = 0;
+        break;
+    }
+
+    if (event === 'hit') {
+      ctx.onMeleeHitPlayer(VAULT_GUARDIAN.chargeDamage);
+    } else if (event === 'launch') {
+      ctx.onGuardianCharge(event, this.x, this.z);
+    } else if (event === 'crash') {
+      const impactOffset = this.collisionRadius - 0.13;
+      ctx.onGuardianCharge(
+        event,
+        this.x + Math.sin(this.yaw) * impactOffset,
+        this.z + Math.cos(this.yaw) * impactOffset,
+      );
     }
   }
 }

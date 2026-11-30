@@ -117,6 +117,21 @@ export class SoundEngine {
     this.playTone('triangle', 460, 190, 0.16, 0.18);
   }
 
+  public playGuardianWindup(): void {
+    this.playTone('triangle', 95, 190, 0.8, 0.28);
+    this.playNoise(0.65, 0.14, 460);
+  }
+
+  public playGuardianCrash(): void {
+    this.playTone('sawtooth', 110, 50, 0.25, 0.3);
+    this.playNoise(0.25, 0.27, 540);
+  }
+
+  public playGuardianWeakPointHit(): void {
+    this.playTone('triangle', 760, 1320, 0.11, 0.24);
+    this.playTone('sine', 1320, 1760, 0.13, 0.18, 0.04);
+  }
+
   public playEnemyDefeat(): void {
     this.playTone('triangle', 523.25, 659.25, 0.11, 0.18, 0);
     this.playTone('triangle', 659.25, 783.99, 0.11, 0.18, 0.07);

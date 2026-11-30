@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { VAULT_GUARDIAN } from '../config/balance';
 import type { EnemyZoneBounds } from '../entities/Enemy';
 import {
   DoorGate,
@@ -105,20 +104,18 @@ export interface WallBlock {
   color: number;
 }
 
-export interface LevelEnemySpec {
+export type LevelEnemySpec = {
   id: string;
   encounterId: EncounterId;
-  kind: 'prowler' | 'spitter';
   x: number;
   z: number;
-  maxHealth?: number;
-  scale?: number;
-  stars?: number;
   /** Escape enemies are pre-registered in RunState but spawned when Mara is freed */
   spawnOnEscape?: boolean;
-  zone?: EnemyZoneBounds;
   patrolPoints?: Vec2XZ[];
-}
+} & (
+  | { kind: 'guardian'; zone: EnemyZoneBounds }
+  | { kind: 'prowler' | 'spitter'; zone?: EnemyZoneBounds }
+);
 
 export interface VaultSocketVisuals {
   blueMat: THREE.MeshStandardMaterial;
@@ -327,6 +324,9 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     // East wall with 3.5 m Service Passage opening (z: -20.75..-17.25)
     { x: 8.5, z: -23.375, width: 1, depth: 5.25, height: WALL_H, color: VAULT_WALL },
     { x: 8.5, z: -15.125, width: 1, depth: 4.25, height: WALL_H, color: VAULT_WALL },
+    // Cover on either side of the Vault aisle can stop the Guardian's charge.
+    { x: -4.25, z: -16.2, width: 1.5, depth: 1.5, height: WALL_H, color: VAULT_WALL },
+    { x: 4.25, z: -16.2, width: 1.5, depth: 1.5, height: WALL_H, color: VAULT_WALL },
 
     // === SERVICE PASSAGE (East loop from Vault back to Hub — non-overlapping segments) ===
     { x: 12.75, z: -21.25, width: 7.5, depth: 1, height: WALL_H, color: SERVICE_WALL },
@@ -1162,16 +1162,13 @@ export function buildLanternholdLevel(): LanternholdLevelData {
         { x: 5.5, z: 24.0 },
       ],
     },
-    // Vault: Larger Vault Guardian Prowler (125 HP, 3 stars)
+    // Vault Guardian
     {
       id: 'vault-guardian',
       encounterId: 'vault',
-      kind: 'prowler',
+      kind: 'guardian',
       x: 0,
       z: -19.2,
-      maxHealth: VAULT_GUARDIAN.maxHealth,
-      scale: VAULT_GUARDIAN.scale,
-      stars: VAULT_GUARDIAN.stars,
       zone: vaultZone,
       patrolPoints: [
         { x: -3.2, z: -19.2 },
