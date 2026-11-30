@@ -141,6 +141,7 @@ launchArgs.push(`http://127.0.0.1:${port}/`);
 console.log('Launching headless browser on http://127.0.0.1:' + port);
 const browser = spawn(browserPath, launchArgs, { stdio: 'ignore' });
 
+let exitCode = 0;
 try {
   const wsUrl = await waitForCdp(CDP_PORT);
   const { ws, send } = await createCdpClient(wsUrl);
@@ -185,10 +186,17 @@ try {
   fs.writeFileSync(OUT_PATH, Buffer.from(shot.data, 'base64'));
   console.log('Saved screenshot to:', OUT_PATH);
   ws.close();
+} catch (err) {
+  exitCode = 1;
+  console.error('Screenshot capture failed:', err);
 } finally {
   clearTimeout(hardKill);
   browser.kill();
   server.close();
-  fs.rmSync(userDataDir, { recursive: true, force: true });
-  process.exit(0);
+  try {
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  } catch {
+    // Ignore transient Windows file lock on headless profile dir
+  }
+  process.exit(exitCode);
 }

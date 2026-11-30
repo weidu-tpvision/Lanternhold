@@ -46,6 +46,7 @@ export class Game {
   private rafId = 0;
 
   private readonly keysDown = new Set<string>();
+  private readonly eventsAbort = new AbortController();
   private fireHeld = false;
   private interactRequested = false;
 
@@ -111,17 +112,40 @@ export class Game {
 
   public dispose(): void {
     window.cancelAnimationFrame(this.rafId);
+    this.eventsAbort.abort();
     this.clearRunScene();
     this.composer.dispose();
     this.renderer.dispose();
   }
 
+  private disposeObject3D(root: THREE.Object3D): void {
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) {
+        geometries.add(mesh.geometry);
+      }
+      if (mesh.material) {
+        if (Array.isArray(mesh.material)) {
+          for (const mat of mesh.material) materials.add(mat);
+        } else {
+          materials.add(mesh.material);
+        }
+      }
+    });
+    for (const geo of geometries) geo.dispose();
+    for (const mat of materials) mat.dispose();
+  }
+
   private clearRunScene(): void {
     if (this.level) {
       this.scene.remove(this.level.group);
+      this.disposeObject3D(this.level.group);
     }
     for (const enemy of this.enemies) {
       this.scene.remove(enemy.group);
+      this.disposeObject3D(enemy.group);
     }
     this.enemies = [];
     this.enemyEncounterMap.clear();
@@ -133,6 +157,7 @@ export class Game {
 
     for (const kit of this.medkits) {
       this.scene.remove(kit.group);
+      this.disposeObject3D(kit.group);
     }
     this.medkits = [];
 
@@ -240,75 +265,109 @@ export class Game {
   }
 
   private bindEvents(): void {
-    window.addEventListener('resize', () => {
-      this.player.setAspect(window.innerWidth / window.innerHeight);
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
-      this.composer.setSize(window.innerWidth, window.innerHeight);
-      this.bloomPass.setSize(window.innerWidth, window.innerHeight);
-    });
+    const { signal } = this.eventsAbort;
 
-    window.addEventListener('keydown', (event) => {
-      if (event.code === 'Escape' && this.mode === 'playing') {
-        this.pauseGame();
-        return;
-      }
-      if (event.code === 'Space' && this.mode === 'playing') {
-        event.preventDefault();
-      }
-      if (event.code === 'KeyE' && !event.repeat && this.mode === 'playing') {
-        this.interactRequested = true;
-      }
-      if (event.code === 'KeyM' && !event.repeat && this.mode === 'playing') {
-        this.ui.toggleMinimap();
-      }
-      this.keysDown.add(event.code);
-    });
+    window.addEventListener(
+      'resize',
+      () => {
+        this.player.setAspect(window.innerWidth / window.innerHeight);
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.composer.setSize(window.innerWidth, window.innerHeight);
+        this.bloomPass.setSize(window.innerWidth, window.innerHeight);
+      },
+      { signal },
+    );
 
-    window.addEventListener('keyup', (event) => {
-      this.keysDown.delete(event.code);
-    });
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.code === 'Escape' && this.mode === 'playing') {
+          this.pauseGame();
+          return;
+        }
+        if (event.code === 'Space' && this.mode === 'playing') {
+          event.preventDefault();
+        }
+        if (event.code === 'KeyE' && !event.repeat && this.mode === 'playing') {
+          this.interactRequested = true;
+        }
+        if (event.code === 'KeyM' && !event.repeat && this.mode === 'playing') {
+          this.ui.toggleMinimap();
+        }
+        this.keysDown.add(event.code);
+      },
+      { signal },
+    );
 
-    window.addEventListener('mousedown', (event) => {
-      if (event.button !== 0) return;
-      if (this.mode !== 'playing' || document.pointerLockElement !== this.canvas) {
-        return;
-      }
-      this.fireHeld = true;
-    });
+    window.addEventListener(
+      'keyup',
+      (event) => {
+        this.keysDown.delete(event.code);
+      },
+      { signal },
+    );
 
-    window.addEventListener('mouseup', (event) => {
-      if (event.button === 0) {
-        this.fireHeld = false;
-      }
-    });
+    window.addEventListener(
+      'mousedown',
+      (event) => {
+        if (event.button !== 0) return;
+        if (this.mode !== 'playing' || document.pointerLockElement !== this.canvas) {
+          return;
+        }
+        this.fireHeld = true;
+      },
+      { signal },
+    );
 
-    window.addEventListener('blur', () => {
-      this.keysDown.clear();
-      this.fireHeld = false;
-      this.interactRequested = false;
-      if (this.mode === 'playing') {
-        this.pauseGame();
-      }
-    });
+    window.addEventListener(
+      'mouseup',
+      (event) => {
+        if (event.button === 0) {
+          this.fireHeld = false;
+        }
+      },
+      { signal },
+    );
 
-    document.addEventListener('pointerlockchange', () => {
-      const locked = document.pointerLockElement === this.canvas;
-      if (!locked) {
+    window.addEventListener(
+      'blur',
+      () => {
+        this.keysDown.clear();
         this.fireHeld = false;
         this.interactRequested = false;
         if (this.mode === 'playing') {
           this.pauseGame();
         }
-      }
-    });
+      },
+      { signal },
+    );
 
-    document.addEventListener('mousemove', (event) => {
-      if (this.mode !== 'playing') return;
-      if (document.pointerLockElement !== this.canvas) return;
-      const dx = Math.max(-180, Math.min(180, event.movementX));
-      const dy = Math.max(-180, Math.min(180, event.movementY));
-      this.player.applyLookDelta(dx, dy, this.settings.sensitivity);
-    });
+    document.addEventListener(
+      'pointerlockchange',
+      () => {
+        const locked = document.pointerLockElement === this.canvas;
+        if (!locked) {
+          this.fireHeld = false;
+          this.interactRequested = false;
+          if (this.mode === 'playing') {
+            this.pauseGame();
+          }
+        }
+      },
+      { signal },
+    );
+
+    document.addEventListener(
+      'mousemove',
+      (event) => {
+        if (this.mode !== 'playing') return;
+        if (document.pointerLockElement !== this.canvas) return;
+        const dx = Math.max(-180, Math.min(180, event.movementX));
+        const dy = Math.max(-180, Math.min(180, event.movementY));
+        this.player.applyLookDelta(dx, dy, this.settings.sensitivity);
+      },
+      { signal },
+    );
   }
 
   private startOrResume(): void {

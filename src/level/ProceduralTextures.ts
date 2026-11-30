@@ -6,7 +6,7 @@ export interface BrickTextureSet {
   roughnessMap: THREE.CanvasTexture;
 }
 
-/** Deterministic PRNG so stone patterns stay consistent across runs */
+/** Deterministic PRNG so procedural patterns stay consistent across runs */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -40,7 +40,7 @@ function configureRepeatTexture(canvas: HTMLCanvasElement, isColor: boolean): TH
 
 /**
  * Converts a grayscale heightmap canvas into a seamless tangent-space RGB Normal Map
- * using a Sobel gradient filter so brick bevels and stone edges catch real 3D light.
+ * using a Sobel gradient filter so surface edges catch real 3D light.
  */
 function heightCanvasToNormalTexture(
   heightCanvas: HTMLCanvasElement,
@@ -87,164 +87,6 @@ function heightCanvasToNormalTexture(
 
   outCtx.putImageData(outImg, 0, 0);
   return configureRepeatTexture(outCanvas, false);
-}
-
-/**
- * Generates a chunky, stylized low-poly storybook stone-brick albedo + normal + roughness set.
- */
-export function createStoneBrickTextures(seed = 101): BrickTextureSet {
-  const W = 512;
-  const H = 512;
-  const [albedoCanvas, ctx] = createCanvas(W, H);
-  const [heightCanvas, hctx] = createCanvas(W, H);
-  const [roughCanvas, rctx] = createCanvas(W, H);
-  const rand = mulberry32(seed);
-
-  // Deep recessed mortar background
-  ctx.fillStyle = '#3a3f50';
-  ctx.fillRect(0, 0, W, H);
-  hctx.fillStyle = '#101010';
-  hctx.fillRect(0, 0, W, H);
-  rctx.fillStyle = '#f2f2f2'; // Mortar is completely matte
-  rctx.fillRect(0, 0, W, H);
-
-  const rows = 6;
-  const rowH = H / rows;
-  const mortar = 8;
-
-  for (let r = 0; r < rows; r++) {
-    const y = r * rowH;
-    const cols = 4;
-    const offset = r % 2 === 0 ? 0 : W / (cols * 2);
-
-    const weights: number[] = [];
-    let sum = 0;
-    for (let c = 0; c < cols; c++) {
-      const w = 0.78 + rand() * 0.44;
-      weights.push(w);
-      sum += w;
-    }
-
-    let curX = -offset;
-    for (let i = 0; i <= cols; i++) {
-      const idx = i % cols;
-      const bw = (weights[idx] / sum) * W;
-      const drawBrick = (bx: number) => {
-        const x0 = bx + mortar * 0.5;
-        const y0 = y + mortar * 0.5;
-        const w0 = bw - mortar;
-        const h0 = rowH - mortar;
-        if (w0 <= 4 || h0 <= 4) return;
-
-        const shade = Math.round(196 + (rand() - 0.5) * 44);
-        const rCh = Math.min(255, shade + Math.round((rand() - 0.5) * 14));
-        const gCh = Math.min(255, shade + Math.round((rand() - 0.5) * 10));
-        const bCh = Math.min(255, shade + Math.round((rand() - 0.35) * 16));
-
-        // Albedo face with subtle hand-painted gradient
-        ctx.fillStyle = `rgb(${rCh}, ${gCh}, ${bCh})`;
-        ctx.fillRect(x0, y0, w0, h0);
-
-        const grad = ctx.createLinearGradient(x0, y0, x0, y0 + h0);
-        grad.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0.16)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(x0, y0, w0, h0);
-
-        // Multi-step beveled heightmap so Sobel produces crisp 3D brick edges
-        const peak = Math.round(195 + (rand() - 0.5) * 40);
-        const mid = Math.round(peak * 0.62);
-        const low = Math.round(peak * 0.32);
-
-        hctx.fillStyle = `rgb(${low}, ${low}, ${low})`;
-        hctx.fillRect(x0, y0, w0, h0);
-        hctx.fillStyle = `rgb(${mid}, ${mid}, ${mid})`;
-        hctx.fillRect(x0 + 3, y0 + 3, Math.max(0, w0 - 6), Math.max(0, h0 - 6));
-        hctx.fillStyle = `rgb(${peak}, ${peak}, ${peak})`;
-        hctx.fillRect(x0 + 7, y0 + 7, Math.max(0, w0 - 14), Math.max(0, h0 - 14));
-
-        // Roughness variation per stone (smoother beveled edges catch lantern sheen)
-        const rough = Math.round(165 + (rand() - 0.5) * 40);
-        rctx.fillStyle = `rgb(${rough}, ${rough}, ${rough})`;
-        rctx.fillRect(x0 + 2, y0 + 2, Math.max(0, w0 - 4), Math.max(0, h0 - 4));
-      };
-
-      drawBrick(curX);
-      if (curX < 0) drawBrick(curX + W);
-      if (curX + bw > W) drawBrick(curX - W);
-      curX += bw;
-    }
-  }
-
-  return {
-    map: configureRepeatTexture(albedoCanvas, true),
-    normalMap: heightCanvasToNormalTexture(heightCanvas, 3.6),
-    roughnessMap: configureRepeatTexture(roughCanvas, false),
-  };
-}
-
-/**
- * Generates a stylized stone flagstone floor albedo + normal + roughness set.
- */
-export function createFlagstoneTextures(seed = 202): BrickTextureSet {
-  const W = 512;
-  const H = 512;
-  const [albedoCanvas, ctx] = createCanvas(W, H);
-  const [heightCanvas, hctx] = createCanvas(W, H);
-  const [roughCanvas, rctx] = createCanvas(W, H);
-  const rand = mulberry32(seed);
-
-  ctx.fillStyle = '#323747';
-  ctx.fillRect(0, 0, W, H);
-  hctx.fillStyle = '#181818';
-  hctx.fillRect(0, 0, W, H);
-  rctx.fillStyle = '#ebebeb';
-  rctx.fillRect(0, 0, W, H);
-
-  const grid = 4;
-  const cell = W / grid;
-  const gap = 7;
-
-  for (let r = 0; r < grid; r++) {
-    for (let c = 0; c < grid; c++) {
-      const x0 = c * cell + gap * 0.5;
-      const y0 = r * cell + gap * 0.5;
-      const w0 = cell - gap;
-      const h0 = cell - gap;
-
-      const v = Math.round(188 + (rand() - 0.5) * 32);
-      ctx.fillStyle = `rgb(${v - 4}, ${v}, ${v + 12})`;
-      ctx.fillRect(x0, y0, w0, h0);
-
-      // Subtle bevel in heightmap
-      const hv = Math.round(205 + (rand() - 0.5) * 24);
-      hctx.fillStyle = `rgb(${Math.round(hv * 0.55)}, ${Math.round(hv * 0.55)}, ${Math.round(hv * 0.55)})`;
-      hctx.fillRect(x0, y0, w0, h0);
-      hctx.fillStyle = `rgb(${hv}, ${hv}, ${hv})`;
-      hctx.fillRect(x0 + 5, y0 + 5, w0 - 10, h0 - 10);
-
-      // Slightly polished stone slab roughness (catches subtle golden floor reflection)
-      const rv = Math.round(150 + (rand() - 0.5) * 36);
-      rctx.fillStyle = `rgb(${rv}, ${rv}, ${rv})`;
-      rctx.fillRect(x0 + 2, y0 + 2, w0 - 4, h0 - 4);
-
-      if (rand() > 0.65) {
-        ctx.strokeStyle = 'rgba(24, 28, 40, 0.35)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(x0 + 18 + rand() * 30, y0 + 10);
-        ctx.lineTo(x0 + w0 * 0.5 + (rand() - 0.5) * 20, y0 + h0 * 0.5);
-        ctx.lineTo(x0 + w0 - 20, y0 + h0 - 15 - rand() * 25);
-        ctx.stroke();
-      }
-    }
-  }
-
-  return {
-    map: configureRepeatTexture(albedoCanvas, true),
-    normalMap: heightCanvasToNormalTexture(heightCanvas, 2.4),
-    roughnessMap: configureRepeatTexture(roughCanvas, false),
-  };
 }
 
 /**

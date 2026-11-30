@@ -14,9 +14,26 @@ import { NavGrid } from '../physics/navgrid';
 import {
   createContactShadowTexture,
   createEdgeAOTexture,
-  createStoneBrickTextures,
   createWoodTextures,
+  type BrickTextureSet,
 } from './ProceduralTextures';
+
+let cachedLevelTextures: {
+  woodTex: BrickTextureSet;
+  contactShadowTex: THREE.CanvasTexture;
+  edgeAOTex: THREE.CanvasTexture;
+} | null = null;
+
+function getLevelTextures() {
+  if (!cachedLevelTextures) {
+    cachedLevelTextures = {
+      woodTex: createWoodTextures(303),
+      contactShadowTex: createContactShadowTexture(),
+      edgeAOTex: createEdgeAOTexture(),
+    };
+  }
+  return cachedLevelTextures;
+}
 
 /**
  * Builds a hand-hewn, irregular low-poly dungeon stone block (~1x1x1 centered at origin).
@@ -76,39 +93,6 @@ function createDungeonStoneVariant(variantSeed: number): THREE.BufferGeometry {
     }
   }
   geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Scales BoxGeometry UVs proportionally to world dimensions so brick textures
- * keep uniform stone size on both narrow pillars and long walls.
- */
-function makeTiledBoxGeometry(
-  width: number,
-  height: number,
-  depth: number,
-  tileW = 3.2,
-  tileH = 2.8,
-): THREE.BoxGeometry {
-  const geo = new THREE.BoxGeometry(width, height, depth);
-  const uv = geo.attributes.uv;
-  // BoxGeometry face order: +X, -X (depth x height), +Y, -Y (width x depth), +Z, -Z (width x height)
-  const faceScales: [number, number][] = [
-    [depth / tileW, height / tileH],
-    [depth / tileW, height / tileH],
-    [width / tileW, depth / tileW],
-    [width / tileW, depth / tileW],
-    [width / tileW, height / tileH],
-    [width / tileW, height / tileH],
-  ];
-  for (let f = 0; f < 6; f++) {
-    const [su, sv] = faceScales[f];
-    const base = f * 4;
-    for (let v = 0; v < 4; v++) {
-      uv.setXY(base + v, uv.getX(base + v) * su, uv.getY(base + v) * sv);
-    }
-  }
-  uv.needsUpdate = true;
   return geo;
 }
 
@@ -182,10 +166,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const VAULT_WALL = 0x726799;
   const SERVICE_WALL = 0x857d6e;
 
-  const stoneTex = createStoneBrickTextures(101);
-  const woodTex = createWoodTextures(303);
-  const contactShadowTex = createContactShadowTexture();
-  const edgeAOTex = createEdgeAOTexture();
+  const { woodTex, contactShadowTex, edgeAOTex } = getLevelTextures();
 
   // Clean matte storybook slate floor (matches demo.jpg without harsh dark tile grid)
   const floor = new THREE.Mesh(
@@ -331,20 +312,15 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   ];
 
   const materialCache = new Map<number, THREE.MeshStandardMaterial>();
-  const getMat = (color: number, textured = true): THREE.MeshStandardMaterial => {
-    const key = textured ? color : -color - 1;
-    let mat = materialCache.get(key);
+  const getMat = (color: number): THREE.MeshStandardMaterial => {
+    let mat = materialCache.get(color);
     if (!mat) {
       mat = new THREE.MeshStandardMaterial({
         color,
-        map: textured ? stoneTex.map : undefined,
-        normalMap: textured ? stoneTex.normalMap : undefined,
-        normalScale: textured ? new THREE.Vector2(1.25, 1.25) : undefined,
-        roughnessMap: textured ? stoneTex.roughnessMap : undefined,
         roughness: 0.86,
-        metalness: 0.08,
+        metalness: 0.06,
       });
-      materialCache.set(key, mat);
+      materialCache.set(color, mat);
     }
     return mat;
   };
@@ -586,11 +562,8 @@ export function buildLanternholdLevel(): LanternholdLevelData {
       group.add(coreMesh);
       addWallStoneBlocks(wall);
     } else {
-      const useStoneTex = wall.height >= 2.0;
-      const geo = useStoneTex
-        ? makeTiledBoxGeometry(wall.width, wall.height, wall.depth, 3.2, 2.6)
-        : new THREE.BoxGeometry(wall.width, wall.height, wall.depth);
-      const mesh = new THREE.Mesh(geo, getMat(wall.color, useStoneTex));
+      const geo = new THREE.BoxGeometry(wall.width, wall.height, wall.depth);
+      const mesh = new THREE.Mesh(geo, getMat(wall.color));
       mesh.position.set(wall.x, wall.height * 0.5, wall.z);
       mesh.receiveShadow = true;
       mesh.castShadow = true;
@@ -678,11 +651,11 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   }
 
   // === VAULT GATE SEAL SOCKETS (framed stone medallions visible from Hub) ===
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.82, 1.05), getMat(DARK_STONE, false));
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.82, 1.05), getMat(DARK_STONE));
   lintel.position.set(0, 4.15, -8.5);
   group.add(lintel);
 
-  const medallionMat = getMat(PILLAR_STONE, false);
+  const medallionMat = getMat(PILLAR_STONE);
   const blueMedallion = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.34), medallionMat);
   blueMedallion.position.set(-1.35, 4.12, -7.95);
   const amberMedallion = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.34), medallionMat);

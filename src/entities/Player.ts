@@ -5,6 +5,11 @@ import { WeaponHeat, type WeaponStepResult } from '../game/WeaponHeat';
 import { moveWithSlide, type BoxCollider2D } from '../physics/collision';
 import { raycastWorld, type Vec3 } from '../physics/raycast';
 
+const COOL_CRYSTAL_COLOR = new THREE.Color(0xe68e22);
+const HOT_CRYSTAL_COLOR = new THREE.Color(0xff4c24);
+const COOL_CRYSTAL_EMISSIVE = new THREE.Color(0x8f3e08);
+const HOT_CRYSTAL_EMISSIVE = new THREE.Color(0xff2a00);
+
 export interface MovementInput {
   forward: boolean;
   backward: boolean;
@@ -32,6 +37,8 @@ export class Player {
   private readonly muzzleFlashMesh: THREE.Mesh;
   private readonly muzzleLight: THREE.PointLight;
   private readonly crystalMat: THREE.MeshStandardMaterial;
+  private readonly tmpForward = new THREE.Vector3();
+  private readonly tmpMuzzle = new THREE.Vector3();
 
   private bobTimer = 0;
   private recoilOffset = 0;
@@ -276,20 +283,19 @@ export class Player {
   }
 
   public getLookRay(): { origin: Vec3; dir: Vec3 } {
-    const forward = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation).normalize();
+    this.tmpForward.set(0, 0, -1).applyEuler(this.camera.rotation).normalize();
     return {
       origin: { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z },
-      dir: { x: forward.x, y: forward.y, z: forward.z },
+      dir: { x: this.tmpForward.x, y: this.tmpForward.y, z: this.tmpForward.z },
     };
   }
 
   public getMuzzleWorldPosition(): THREE.Vector3 {
     // Compute exact rotated + translated muzzle tip in camera space, then transform into world space
     this.weaponGroup.updateMatrixWorld(true);
-    const localMuzzle = new THREE.Vector3();
-    this.muzzleAnchor.getWorldPosition(localMuzzle);
+    this.muzzleAnchor.getWorldPosition(this.tmpMuzzle);
     this.camera.updateMatrixWorld(true);
-    return localMuzzle.applyMatrix4(this.camera.matrixWorld);
+    return this.tmpMuzzle.clone().applyMatrix4(this.camera.matrixWorld);
   }
 
   public step(
@@ -414,13 +420,8 @@ export class Player {
     }
 
     const r = this.weapon.heatRatio;
-    const coolColor = new THREE.Color(0xe68e22);
-    const hotColor = new THREE.Color(0xff4c24);
-    this.crystalMat.color.copy(coolColor).lerp(hotColor, r);
-
-    const coolEmissive = new THREE.Color(0x8f3e08);
-    const hotEmissive = new THREE.Color(0xff2a00);
-    this.crystalMat.emissive.copy(coolEmissive).lerp(hotEmissive, r);
+    this.crystalMat.color.copy(COOL_CRYSTAL_COLOR).lerp(HOT_CRYSTAL_COLOR, r);
+    this.crystalMat.emissive.copy(COOL_CRYSTAL_EMISSIVE).lerp(HOT_CRYSTAL_EMISSIVE, r);
     this.crystalMat.emissiveIntensity = 0.22 + r * 1.35;
   }
 

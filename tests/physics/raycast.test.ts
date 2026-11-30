@@ -52,4 +52,12 @@ describe('Raycast and swept projectile checks', () => {
     expect(t!).toBeGreaterThan(0.3);
     expect(t!).toBeLessThan(0.5);
   });
+
+  it('lets a grazing Spitter orb pass cleanly beside a tightened 1.15 m column while blocking direct hits', () => {
+    const column = makeBoxFromCenter(0, -5, 1.4 * 0.82, 1.4 * 0.82, 'pillar', 4.6);
+    // Direct hit through column center -> blocked
+    expect(sweepSegmentVsWalls2D(0.4, 0, 0.4, -10, [column], 0.24)).not.toBeNull();
+    // Grazing orb with center at x = 0.85 (outer edge 0.61 m > 0.574 m column face) -> passes cleanly
+    expect(sweepSegmentVsWalls2D(0.85, 0, 0.85, -10, [column], 0.24)).toBeNull();
+  });
 });
