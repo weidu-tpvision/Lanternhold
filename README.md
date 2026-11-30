@@ -1,10 +1,16 @@
 # Lanternhold
 
-![Lanternhold Gameplay Demo](./assets/demo.jpg)
+![Lanternhold Live Gameplay](./assets/gameplay.png)
 
 A single-player, real-time 3D first-person adventure built for the browser with **Three.js**, **TypeScript**, and **Vite**.
 
 Sprint through a stylized storybook fortress maze, defeat the monsters guarding two magic seals (the Blue Cistern and the Amber Forge), rescue Princess Mara, and race through the illuminated escape passage to victory—all with lively movement, readable enemy telegraphs, and blood-free combat designed to be approachable for a 10-year-old audience.
+
+### Visual Progress & Target Concept
+
+| Live In-Game Render (`Three.js`) | Visual Target Concept (AI Reference) |
+| :---: | :---: |
+| ![Live Gameplay](./assets/gameplay.png) | ![Target Concept](./assets/demo.jpg) |
 
 ---
 
@@ -56,6 +62,7 @@ npm run typecheck   # Run TypeScript compiler checks (tsc --noEmit)
 npm test            # Run unit tests (Vitest)
 npm run build       # Build static production bundle to dist/
 npm run preview     # Preview the production bundle locally
+npm run screenshot  # Capture a live 1280x720 gameplay screenshot from dist/
 ```
 
 ### Deploy Anywhere
@@ -68,11 +75,19 @@ Running `npm run build` outputs a self-contained static bundle in `dist/` (using
 
 ```text
 .
+├── assets/
+│   ├── gameplay.png            # Live Three.js gameplay screenshot
+│   └── demo.jpg                # AI-generated visual target concept
+├── scripts/
+│   └── capture-screenshot.mjs  # Headless browser WebGL screenshot capture tool
+├── tests/
+│   ├── game/                   # RunState & WeaponHeat unit tests
+│   └── physics/                # Collision, NavGrid & Raycast unit tests
 ├── index.html                  # Browser entry page
 ├── vite.config.js              # Vite build & dev config
 └── src/
     ├── main.ts                 # App entry point
-    ├── Game.ts                 # Three.js renderer, fixed 60 Hz loop, viewmodel pass, Pointer Lock
+    ├── Game.ts                 # Three.js renderer, HDR bloom composer, 60 Hz loop, Pointer Lock
     ├── style.css               # HUD, minimap & storybook menu styling
     ├── config/
     │   └── balance.ts          # Engine-agnostic player, rifle, enemy & simulation constants
@@ -86,15 +101,16 @@ Running `npm run build` outputs a self-contained static bundle in `dist/` (using
     │   ├── WeaponHeat.ts       # Lantern Rifle fire cadence, cooling & overheat lock
     │   └── Settings.ts         # localStorage-backed user preferences (FOV, sensitivity, volume, motion)
     ├── entities/
-    │   ├── Player.ts           # First-person camera rig, movement, Lantern Rifle viewmodel
+    │   ├── Player.ts           # First-person camera rig, movement, 3/4 Lantern Rifle viewmodel
     │   ├── Enemy.ts            # Prowler, Vault Guardian & Spitter state machines + flip defeat
     │   └── Interactables.ts    # DoorGate, SealPedestal, MaraCell & elevated walkway guide
     ├── level/
-    │   └── LanternholdLevel.ts # Full fortress layout, landmark lighting, doors, seals & spawns
+    │   ├── LanternholdLevel.ts # Full fortress layout, instanced dungeon stones, columns & lanterns
+    │   └── ProceduralTextures.ts # Canvas2D stone, wood, door & contact-AO texture generators
     ├── audio/
     │   └── SoundEngine.ts      # Procedural Web Audio API sound synthesizer
     ├── vfx/
-    │   └── Effects.ts          # Energy-bolt tracers, impact sparks, Spitter orbs & medkits
+    │   └── Effects.ts          # Tapered bolt tracers, starburst impacts, Spitter orbs & medkits
     └── ui/
         ├── HudAndMenus.ts      # Title, Pause/Settings, Try Again, Victory screens & HUD
         └── Minimap.ts          # Toggleable (M) top-left 2D canvas minimap
