@@ -124,4 +124,23 @@ describe('RunState progression', () => {
     expect(retryBoss.starsAdded).toBe(3);
     expect(run.stars).toBe(8);
   });
+
+  it('excludes Guardian stars earned before crossing the checkpoint threshold', () => {
+    const run = createStandardRun();
+    run.recordEnemyDefeated('hub', 'hub-p1', 1);
+    run.recordEnemyDefeated('cistern', 'cis-p1', 1);
+    run.recordEnemyDefeated('cistern', 'cis-p2', 1);
+    run.recordEnemyDefeated('forge', 'frg-p1', 1);
+    run.recordEnemyDefeated('forge', 'frg-s1', 1);
+    run.tryActivateSeal('blue');
+    run.tryActivateSeal('amber');
+    run.recordEnemyDefeated('vault', 'vlt-boss', 3);
+    expect(run.stars).toBe(8);
+
+    expect(run.armVaultCheckpoint()).toBe(true);
+    expect(run.restoreVaultCheckpoint()).toBe(true);
+    expect(run.stars).toBe(5);
+    expect(run.recordEnemyDefeated('vault', 'vlt-boss', 3).starsAdded).toBe(3);
+    expect(run.stars).toBe(8);
+  });
 });

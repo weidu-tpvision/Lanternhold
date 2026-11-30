@@ -24,7 +24,6 @@ export class Game {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly composer: EffectComposer;
-  private readonly bloomPass: UnrealBloomPass;
   private readonly scene: THREE.Scene;
   private readonly player: Player;
   private readonly ui: HudAndMenus;
@@ -84,13 +83,13 @@ export class Game {
     this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.composer.setSize(window.innerWidth, window.innerHeight);
     this.composer.addPass(new RenderPass(this.scene, this.player.camera));
-    this.bloomPass = new UnrealBloomPass(
+    const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
       0.22, // subtle bloom strength so lanterns & doors stay rich instead of washed out
       0.42, // bloom radius
       1.08, // higher HDR threshold so only strong emissives get a soft halo
     );
-    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(bloomPass);
     this.composer.addPass(new OutputPass());
 
     this.ui = new HudAndMenus(uiRoot, this.settings, {
@@ -114,6 +113,11 @@ export class Game {
     window.cancelAnimationFrame(this.rafId);
     this.eventsAbort.abort();
     this.clearRunScene();
+    this.effects.dispose();
+    this.disposeObject3D(this.player.viewmodelScene);
+    for (const pass of this.composer.passes) {
+      pass.dispose();
+    }
     this.composer.dispose();
     this.renderer.dispose();
   }
@@ -122,16 +126,15 @@ export class Game {
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     root.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (mesh.geometry) {
-        geometries.add(mesh.geometry);
+      if (obj instanceof THREE.InstancedMesh || obj instanceof THREE.Light) {
+        obj.dispose();
       }
-      if (mesh.material) {
-        if (Array.isArray(mesh.material)) {
-          for (const mat of mesh.material) materials.add(mat);
-        } else {
-          materials.add(mesh.material);
-        }
+      if (!(obj instanceof THREE.Mesh)) return;
+      geometries.add(obj.geometry);
+      if (Array.isArray(obj.material)) {
+        for (const mat of obj.material) materials.add(mat);
+      } else {
+        materials.add(obj.material);
       }
     });
     for (const geo of geometries) geo.dispose();
@@ -273,7 +276,6 @@ export class Game {
         this.player.setAspect(window.innerWidth / window.innerHeight);
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.composer.setSize(window.innerWidth, window.innerHeight);
-        this.bloomPass.setSize(window.innerWidth, window.innerHeight);
       },
       { signal },
     );

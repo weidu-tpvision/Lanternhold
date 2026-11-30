@@ -25,6 +25,7 @@ export class RunState {
 
   public readonly activatedSeals = new Set<SealId>();
   private readonly creditedEnemyIds = new Set<string>();
+  private preVaultStars = 0;
   public readonly encounters: Record<EncounterId, Encounter>;
 
   constructor(encounterEnemyIds: Record<EncounterId, readonly string[]>) {
@@ -73,6 +74,9 @@ export class RunState {
     if (!this.creditedEnemyIds.has(enemyId)) {
       this.creditedEnemyIds.add(enemyId);
       this.stars += starValue;
+      if (encounterId === 'hub' || encounterId === 'cistern' || encounterId === 'forge') {
+        this.preVaultStars += starValue;
+      }
       starsAdded = starValue;
     }
 
@@ -142,7 +146,7 @@ export class RunState {
       return false;
     }
     this.checkpointArmed = true;
-    this.checkpointStars = this.stars;
+    this.checkpointStars = this.preVaultStars;
     return true;
   }
 

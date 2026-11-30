@@ -181,6 +181,11 @@ export class EffectsManager {
     }
     this.sparks.length = 0;
   }
+
+  public dispose(): void {
+    this.clear();
+    this.sparkGeo.dispose();
+  }
 }
 
 export class OrbProjectile {
