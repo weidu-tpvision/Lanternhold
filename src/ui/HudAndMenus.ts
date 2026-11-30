@@ -1,8 +1,9 @@
 import { PLAYER, SETTINGS_LIMITS } from '../config/balance';
+import { formatClearTime, type VictoryRecap } from '../game/RunRecap';
 import type { UserSettings } from '../game/Settings';
 import { Minimap, type MinimapData } from './Minimap';
 
-export type ScreenMode = 'title' | 'playing' | 'paused' | 'lost' | 'won';
+export type ScreenMode = 'title' | 'playing' | 'paused' | 'lost' | 'epilogue' | 'won';
 
 export interface HudState {
   health: number;
@@ -18,6 +19,7 @@ export interface UiCallbacks {
   onPlay: () => void;
   onRetryCheckpoint: () => void;
   onRestart: () => void;
+  onViewRecap: () => void;
   onSettingsChange: (settings: UserSettings) => void;
 }
 
@@ -33,11 +35,17 @@ export class HudAndMenus {
   private readonly pauseEl: HTMLDivElement;
   private readonly lostEl: HTMLDivElement;
   private readonly wonEl: HTMLDivElement;
+  private readonly viewRecapBtn: HTMLButtonElement;
+  private readonly recapDialog: HTMLElement;
   private readonly damageFlashEl: HTMLDivElement;
 
   private readonly objectiveEl: HTMLSpanElement;
   private readonly starsEl: HTMLSpanElement;
   private readonly wonStarsEl: HTMLSpanElement;
+  private readonly wonTimeEl: HTMLElement;
+  private readonly wonDamageEl: HTMLElement;
+  private readonly wonWeakHitsEl: HTMLElement;
+  private readonly wonBestEl: HTMLParagraphElement;
   private readonly healthFillEl: HTMLDivElement;
   private readonly healthTextEl: HTMLSpanElement;
   private readonly heatFillEl: HTMLDivElement;
@@ -243,28 +251,36 @@ export class HudAndMenus {
     this.lostRestartBtn = this.lostEl.querySelector('#btn-retry') as HTMLButtonElement;
 
     // 5. Victory screen
+    this.viewRecapBtn = document.createElement('button');
+    this.viewRecapBtn.type = 'button';
+    this.viewRecapBtn.id = 'btn-view-recap';
+    this.viewRecapBtn.className = 'btn btn-secondary victory-skip hidden';
+    this.viewRecapBtn.textContent = 'View recap';
+    this.root.appendChild(this.viewRecapBtn);
     this.wonEl = document.createElement('div');
     this.wonEl.className = 'overlay-screen overlay-won hidden';
     this.wonEl.innerHTML = `
-      <div class="menu-card menu-card-victory">
-        <p class="eyebrow">VICTORY!</p>
-        <h2 class="game-title">Princess Mara Is Free!</h2>
-        <p class="subtitle">
-          You unlocked both magic seals, defeated the Vault Guardian, and escaped Lanternhold
-          together with Princess Mara under the open sky!
-        </p>
-        <div class="victory-stars">
-          <span class="star-icon">★</span>
-          <span id="won-stars-count">0</span>
-          <span class="victory-stars-label">Stars Earned</span>
-        </div>
-        <div class="button-row">
-          <button id="btn-play-again" class="btn btn-primary" type="button">Play Again</button>
-        </div>
+      <div class="menu-card menu-card-victory" role="dialog" aria-modal="true" aria-labelledby="victory-title" tabindex="-1">
+        <header class="victory-heading">
+          <h2 class="menu-heading" id="victory-title">Princess Mara is free!</h2>
+          <p id="won-best" class="victory-best"></p>
+        </header>
+        <dl class="victory-stats">
+          <div><dt>Clear time</dt><dd id="won-time"></dd></div>
+          <div><dt>Damage taken</dt><dd id="won-damage"></dd></div>
+          <div><dt>Weak-point hits</dt><dd id="won-weak-hits"></dd></div>
+          <div><dt>Stars earned</dt><dd><span aria-hidden="true">★</span> <span id="won-stars-count"></span></dd></div>
+        </dl>
+        <button id="btn-play-again" class="btn btn-primary" type="button">Play Again</button>
       </div>
     `;
     this.root.appendChild(this.wonEl);
     this.wonStarsEl = this.wonEl.querySelector('#won-stars-count') as HTMLSpanElement;
+    this.wonTimeEl = this.wonEl.querySelector('#won-time') as HTMLElement;
+    this.wonDamageEl = this.wonEl.querySelector('#won-damage') as HTMLElement;
+    this.wonWeakHitsEl = this.wonEl.querySelector('#won-weak-hits') as HTMLElement;
+    this.wonBestEl = this.wonEl.querySelector('#won-best') as HTMLParagraphElement;
+    this.recapDialog = this.wonEl.querySelector('[role="dialog"]') as HTMLElement;
 
     this.bindControls();
   }
@@ -287,6 +303,7 @@ export class HudAndMenus {
 
     const playAgainBtn = this.wonEl.querySelector('#btn-play-again') as HTMLButtonElement;
     playAgainBtn.addEventListener('click', () => this.callbacks.onRestart());
+    this.viewRecapBtn.addEventListener('click', () => this.callbacks.onViewRecap());
 
     const fovInput = this.pauseEl.querySelector('#inp-fov') as HTMLInputElement;
     const fovVal = this.pauseEl.querySelector('#val-fov') as HTMLElement;
@@ -332,15 +349,25 @@ export class HudAndMenus {
     this.lostRestartBtn.classList.toggle('btn-secondary', available);
   }
 
-  public setMode(mode: ScreenMode, victoryStars?: number): void {
+  public setMode(mode: ScreenMode): void {
     this.titleEl.classList.toggle('hidden', mode !== 'title');
     this.pauseEl.classList.toggle('hidden', mode !== 'paused');
     this.lostEl.classList.toggle('hidden', mode !== 'lost');
+    this.viewRecapBtn.classList.toggle('hidden', mode !== 'epilogue');
     this.wonEl.classList.toggle('hidden', mode !== 'won');
     this.hudEl.classList.toggle('hidden', mode !== 'playing');
-    if (mode === 'won' && victoryStars !== undefined) {
-      this.wonStarsEl.textContent = String(victoryStars);
-    }
+    if (mode === 'won') this.recapDialog.focus({ preventScroll: true });
+  }
+
+  public setVictoryRecap(recap: VictoryRecap): void {
+    this.wonTimeEl.textContent = formatClearTime(recap.clearTimeTenths);
+    this.wonDamageEl.textContent = String(recap.damageTaken);
+    this.wonWeakHitsEl.textContent = String(recap.weakPointHits);
+    this.wonStarsEl.textContent = String(recap.stars);
+    this.wonBestEl.textContent = recap.newPersonalBest
+      ? 'New personal best'
+      : `Personal best ${formatClearTime(recap.bestTimeTenths)}`;
+    this.wonBestEl.classList.toggle('new-best', recap.newPersonalBest);
   }
 
   public triggerDamageFlash(): void {

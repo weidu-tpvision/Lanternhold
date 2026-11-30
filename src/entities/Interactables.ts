@@ -281,6 +281,7 @@ export class MaraCellAndGuide {
   private readonly maraGroup: THREE.Group;
   private readonly route: Vec2XZ[];
   private readonly lanterns: ServiceLantern[];
+  private readonly handLight = new THREE.PointLight(0xffcf70, 12, 10, 1.5);
 
   private freed = false;
   private celebratingOutside = false;
@@ -369,6 +370,21 @@ export class MaraCellAndGuide {
     head.position.y = 1.38;
     g.add(head);
 
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x5a362c, roughness: 0.9 });
+    const hair = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.32, 0.15), hairMat);
+    hair.position.set(0, 1.43, -0.14);
+    const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.08, 0.36), hairMat);
+    fringe.position.set(0, 1.55, 0.012);
+    g.add(hair, fringe);
+
+    const eyeGeo = new THREE.BoxGeometry(0.031, 0.045, 0.012);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x33243b });
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(eyeGeo, eyeMat);
+      eye.position.set(side * 0.081, 1.41, 0.193);
+      g.add(eye);
+    }
+
     const crown = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.24, 5), goldMat);
     crown.position.y = 1.68;
     g.add(crown);
@@ -377,9 +393,8 @@ export class MaraCellAndGuide {
     handLantern.position.set(0.36, 1.05, 0.26);
     g.add(handLantern);
 
-    const light = new THREE.PointLight(0xffcf70, 12, 10, 1.5);
-    light.position.set(0.36, 1.2, 0.26);
-    g.add(light);
+    this.handLight.position.set(0.36, 1.2, 0.26);
+    g.add(this.handLight);
 
     return g;
   }
@@ -417,7 +432,8 @@ export class MaraCellAndGuide {
     this.barsGroup.visible = false;
     this.collider.active = false;
     this.maraGroup.position.set(x, 0.02, z);
-    this.maraGroup.rotation.y = Math.PI / 2; // Face East toward the player and exit gate
+    this.maraGroup.rotation.y = -Math.PI / 2; // Face the courtyard camera.
+    this.handLight.intensity = 3.2;
   }
 
   public step(dt: number): void {

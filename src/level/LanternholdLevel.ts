@@ -104,6 +104,7 @@ export interface WallBlock {
   depth: number;
   height: number;
   color: number;
+  stonework?: boolean;
 }
 
 export type LevelEnemySpec = {
@@ -193,6 +194,16 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   courtyard.receiveShadow = true;
   group.add(courtyard);
 
+  const pathStoneGeo = new THREE.BoxGeometry(0.98, 0.035, 1.5);
+  const pathStoneMat = new THREE.MeshStandardMaterial({ color: 0x778387, roughness: 0.93 });
+  for (let i = 0; i < 6; i++) {
+    const stone = new THREE.Mesh(pathStoneGeo, pathStoneMat);
+    stone.position.set(-20.9 + i * 1.15, 0.025, i % 2 === 0 ? 0.08 : -0.05);
+    stone.rotation.y = i % 2 === 0 ? 0.07 : -0.06;
+    stone.receiveShadow = true;
+    group.add(stone);
+  }
+
   // Broad, staggered Hub flagstones with narrow joints above the underlying floor.
   const hubSlabs = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
@@ -276,8 +287,10 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     { x: 4.0, z: 4.0, width: 1.4, depth: 1.4, height: WALL_H, color: PILLAR_STONE },
 
     // === ENTRANCE & EXIT HALL (West of Hub, x: -22..-9, z: -2.5..2.5) ===
-    { x: -15.5, z: -3.0, width: 13, depth: 1, height: WALL_H, color: DARK_STONE },
-    { x: -15.5, z: 3.0, width: 13, depth: 1, height: WALL_H, color: DARK_STONE },
+    { x: -12, z: -3.0, width: 6, depth: 1, height: WALL_H, color: DARK_STONE },
+    { x: -12, z: 3.0, width: 6, depth: 1, height: WALL_H, color: DARK_STONE },
+    { x: -18.5, z: -3.0, width: 7, depth: 1, height: 2.15, color: DARK_STONE, stonework: true },
+    { x: -18.5, z: 3.0, width: 7, depth: 1, height: 2.15, color: DARK_STONE, stonework: true },
     { x: -22.5, z: 0, width: 1, depth: 7, height: 2.2, color: 0x5c7a67 },
 
     // === CISTERN CORRIDOR (x: -7.25..-3.75, z: 9..13 — meets Hub & Cistern edge-to-edge) ===
@@ -473,7 +486,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     if (usableSpan < 0.45) return;
 
     // Overlap the beveled skirts so the broader stone faces are separated by narrow joints.
-    const rows = 5;
+    const rows = Math.ceil(wall.height / 0.92);
     const rowH = wall.height / rows;
     const overlap = 0.045;
     const baseColor = new THREE.Color(wall.color);
@@ -582,7 +595,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
         ),
       );
       continue;
-    } else if (wall.height >= 4.0) {
+    } else if (wall.height >= 4.0 || wall.stonework) {
       // Dark recessed mortar backing core + real 3D protruding stone blocks
       const coreMesh = new THREE.Mesh(
         new THREE.BoxGeometry(wall.width, wall.height, wall.depth),
@@ -980,7 +993,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     roughness: 0.8,
     flatShading: true,
   });
-  for (const [tx, tz] of [[-20.8, -1.9], [-20.8, 1.9]] as const) {
+  for (const [tx, tz] of [[-17.35, -2.02], [-18.25, 2.04]] as const) {
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.4, 6), trunkMat);
     trunk.position.set(tx, 0.7, tz);
     const foliage = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.2, 6), leafMat);
@@ -1188,7 +1201,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   addLight(0xffb477, 27, 15, 11.6, 2.7, 20); // Forge hearth
   addLight(0xffe0a3, 15, 13, 0, 3.1, 20); // Wing connector
   addLight(0xc792ff, 44, 24, 0, 3.4, -19.5, true); // Vault with soft shadows
-  addLight(0xa8ffcf, 36, 20, -18.5, 4.0, 0); // Outdoor victory courtyard
+  addLight(0xb3dcef, 14, 14, -18.5, 4.0, 0); // Outdoor victory courtyard
 
   // === BAKED 2D A* NAVGRID (doors excluded so enemies patrol inside rooms cleanly) ===
   const staticWallsOnly = colliders.filter((c) => !c.id?.startsWith('door-'));

@@ -72,29 +72,89 @@ body,
   animation: fadeInLost 0.35s ease-out;
 }
 
-.menu-card-victory {
-  border-color: rgba(116, 227, 154, 0.55);
-  text-align: center;
+.overlay-won {
+  align-items: end;
+  overflow: auto;
+  background: linear-gradient(to top, rgba(10, 13, 19, 0.86), transparent 60%);
+  backdrop-filter: none;
 }
 
-.victory-stars {
-  display: inline-flex;
+.overlay-won .menu-card-victory {
+  width: min(620px, 100%);
+  padding: clamp(14px, 3vw, 22px);
+  border-color: rgba(116, 227, 154, 0.55);
+}
+
+.menu-card-victory:focus {
+  outline: none;
+}
+
+.victory-heading {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background: rgba(255, 184, 77, 0.14);
-  border: 1px solid rgba(255, 184, 77, 0.45);
-  border-radius: 12px;
-  padding: 14px 20px;
-  font-size: 1.6rem;
-  font-weight: 800;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.victory-best {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.victory-best.new-best {
+  color: var(--accent-gold-bright);
+  font-weight: 700;
+}
+
+.victory-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.victory-stats > div {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(12, 15, 23, 0.66);
+}
+
+.victory-stats dt {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.victory-stats dd {
+  margin-top: 2px;
+  font-size: 1.24rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
   color: var(--accent-gold-bright);
 }
 
-.victory-stars-label {
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--text-muted);
+.menu-card-victory .btn {
+  align-self: flex-end;
+}
+
+.victory-skip {
+  position: fixed;
+  z-index: 20;
+  right: 20px;
+  bottom: 20px;
+  pointer-events: auto;
+}
+
+@media (max-height: 360px) {
+  .overlay-won {
+    align-items: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay-won {
+    animation: none;
+  }
 }
 
 @keyframes fadeInLost {

@@ -10,6 +10,7 @@ import type { InteractTarget } from './entities/Interactables';
 import { Player, type MovementInput } from './entities/Player';
 import type { EncounterId } from './game/Encounter';
 import type { GuardianChargeEvent } from './game/GuardianCharge';
+import { ClearTimeRecord, RunMetrics } from './game/RunRecap';
 import { RunState, type SealId } from './game/RunState';
 import { loadSettings, saveSettings, type UserSettings } from './game/Settings';
 import {
@@ -20,6 +21,8 @@ import {
 import { rayVsCylinderY, raycastWorld } from './physics/raycast';
 import { HudAndMenus, type ScreenMode } from './ui/HudAndMenus';
 import { EffectsManager, MedkitPickup, OrbProjectile } from './vfx/Effects';
+
+const VICTORY_SHOT_SECONDS = 2.2;
 
 export class Game {
   private readonly canvas: HTMLCanvasElement;
@@ -33,6 +36,8 @@ export class Game {
 
   private level!: LanternholdLevelData;
   private runState!: RunState;
+  private runMetrics!: RunMetrics;
+  private readonly clearTimeRecord = new ClearTimeRecord();
   private enemies: Enemy[] = [];
   private enemyEncounterMap = new Map<string, EncounterId>();
   private orbs: OrbProjectile[] = [];
@@ -44,6 +49,7 @@ export class Game {
   private accumulator = 0;
   private lastTimestamp = 0;
   private rafId = 0;
+  private victoryShotRemaining = 0;
 
   private readonly keysDown = new Set<string>();
   private readonly eventsAbort = new AbortController();
@@ -97,6 +103,7 @@ export class Game {
       onPlay: () => this.startOrResume(),
       onRetryCheckpoint: () => this.retryFromCheckpoint(),
       onRestart: () => this.restartRun(),
+      onViewRecap: () => this.showVictoryRecap(),
       onSettingsChange: (next) => this.updateSettings(next),
     });
     this.ui.setMode('title');
@@ -210,6 +217,7 @@ export class Game {
       encounterIds[spec.encounterId].push(spec.id);
     }
     this.runState = new RunState(encounterIds);
+    this.runMetrics = new RunMetrics();
 
     for (const spec of this.level.enemySpecs) {
       if (!spec.spawnOnEscape) {
@@ -414,15 +422,30 @@ export class Game {
     this.fireHeld = false;
     this.interactRequested = false;
     this.sound.playVictoryFanfare();
-    this.level.mara.placeOutsideForVictory(-19.2, 0);
-    // Frame the outdoor courtyard showing Princess Mara outside under the open sky
-    this.player.camera.position.set(-15.6, 1.65, 0.7);
-    this.player.camera.lookAt(-19.2, 1.2, 0);
-    this.mode = 'won';
-    this.ui.setMode('won', this.runState.stars);
+    this.level.doors.exit.setOpen(true, true);
+    this.level.mara.placeOutsideForVictory(-18.15, -0.58);
+    // Look back from the courtyard so Mara and the open gate share the frame.
+    this.player.camera.position.set(-21.1, 1.74, 0.05);
+    this.player.camera.lookAt(-16.8, 1.39, 0);
+    this.ui.clearTransientFeedback();
+    const stats = this.runMetrics.summarize();
+    this.ui.setVictoryRecap({
+      ...stats,
+      ...this.clearTimeRecord.record(stats.clearTimeTenths),
+      stars: this.runState.stars,
+    });
+    this.victoryShotRemaining = VICTORY_SHOT_SECONDS;
+    this.mode = 'epilogue';
+    this.ui.setMode('epilogue');
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock();
     }
+  }
+
+  private showVictoryRecap(): void {
+    if (this.mode !== 'epilogue') return;
+    this.mode = 'won';
+    this.ui.setMode('won');
   }
 
   private restartRun(): void {
@@ -611,6 +634,7 @@ export class Game {
       this.effects.spawnImpactSparks(impactPoint, color, weakPointHit ? 12 : 8);
       this.ui.triggerHitConfirm();
       if (weakPointHit) {
+        this.runMetrics.recordWeakPointHit();
         this.sound.playGuardianWeakPointHit();
       } else {
         this.sound.playHitConfirm();
@@ -670,6 +694,7 @@ export class Game {
   }
 
   private stepSimulation(dt: number, input: MovementInput): void {
+    this.runMetrics.step(dt);
     const solidEnemies = this.enemies.filter((enemy) => enemy.isAlive);
     const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings, solidEnemies);
     if (weaponRes.fired) {
@@ -773,6 +798,7 @@ export class Game {
     if (pendingDamage > 0) {
       const applied = this.player.takeDamage(pendingDamage);
       if (applied > 0) {
+        this.runMetrics.recordDamage(applied);
         this.sound.playPlayerHurt();
         this.ui.triggerDamageFlash();
         if (!this.player.isAlive) {
@@ -841,14 +867,18 @@ export class Game {
     } else {
       this.accumulator = 0;
       this.ui.stepEffects(clampedDt);
-      if (this.mode === 'won') {
+      if (this.mode === 'epilogue' || this.mode === 'won') {
         this.level.mara.step(clampedDt);
+        if (this.mode === 'epilogue') {
+          this.victoryShotRemaining -= clampedDt;
+          if (this.victoryShotRemaining <= 0) this.showVictoryRecap();
+        }
       }
     }
 
     this.renderer.clear();
     this.composer.render();
-    if (this.mode !== 'won') {
+    if (this.mode !== 'epilogue' && this.mode !== 'won') {
       this.renderer.clearDepth();
       this.renderer.render(this.player.viewmodelScene, this.player.viewmodelCamera);
     }
