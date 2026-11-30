@@ -33,23 +33,56 @@ export class EffectsManager {
     const len = dir.length();
     if (len < 0.05) return;
 
-    const geo = new THREE.CylinderGeometry(0.025, 0.025, len, 6);
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xffe082,
-      transparent: true,
-      opacity: 0.95,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-
     const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
-    mesh.position.copy(mid);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    const quat = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      dir.normalize(),
+    );
 
-    this.scene.add(mesh);
-    this.tracers.push({ mesh, life: 0.09, maxLife: 0.09 });
+    // Bright white-gold core beam
+    const coreGeo = new THREE.CylinderGeometry(0.022, 0.032, len, 6);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xfff8cc,
+      transparent: true,
+      opacity: 0.98,
+    });
+    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    coreMesh.position.copy(mid);
+    coreMesh.quaternion.copy(quat);
+    this.scene.add(coreMesh);
+    this.tracers.push({ mesh: coreMesh, life: 0.1, maxLife: 0.1 });
+
+    // Soft golden outer glow halo
+    const haloGeo = new THREE.CylinderGeometry(0.065, 0.085, len, 6);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xffb833,
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+    haloMesh.position.copy(mid);
+    haloMesh.quaternion.copy(quat);
+    this.scene.add(haloMesh);
+    this.tracers.push({ mesh: haloMesh, life: 0.11, maxLife: 0.11 });
   }
 
   public spawnImpactSparks(point: THREE.Vector3, color: number, count = 6): void {
+    // Brief bright starburst flash at impact center
+    const flashGeo = new THREE.OctahedronGeometry(0.24, 0);
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xfff7b8,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const flash = new THREE.Mesh(flashGeo, flashMat);
+    flash.position.copy(point);
+    this.scene.add(flash);
+    this.tracers.push({ mesh: flash, life: 0.11, maxLife: 0.11 });
+
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color,
@@ -61,14 +94,14 @@ export class EffectsManager {
       this.scene.add(mesh);
 
       const angle = Math.random() * Math.PI * 2;
-      const speed = 1.8 + Math.random() * 3.2;
+      const speed = 2.0 + Math.random() * 3.6;
       this.sparks.push({
         mesh,
         vx: Math.cos(angle) * speed,
-        vy: 1.0 + Math.random() * 2.5,
+        vy: 1.0 + Math.random() * 2.8,
         vz: Math.sin(angle) * speed,
-        life: 0.24 + Math.random() * 0.14,
-        maxLife: 0.38,
+        life: 0.24 + Math.random() * 0.16,
+        maxLife: 0.4,
       });
     }
   }

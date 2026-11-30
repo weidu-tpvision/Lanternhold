@@ -55,12 +55,14 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.autoClear = false;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.12;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x1f222c);
-    this.scene.fog = new THREE.FogExp2(0x1f222c, 0.018);
+    this.scene.background = new THREE.Color(0x212638);
+    this.scene.fog = new THREE.FogExp2(0x212638, 0.014);
 
     this.sound = new SoundEngine();
     this.sound.setVolume(this.settings.volume);

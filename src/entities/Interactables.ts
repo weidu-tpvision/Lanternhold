@@ -1,7 +1,16 @@
 import * as THREE from 'three';
 import type { SealId } from '../game/RunState';
+import { createDoorTextures, type BrickTextureSet } from '../level/ProceduralTextures';
 import { makeBoxFromCenter, type BoxCollider2D, type Vec2XZ } from '../physics/collision';
 import type { CylinderHurtbox } from '../physics/raycast';
+
+let sharedDoorTex: BrickTextureSet | null = null;
+function getDoorTextures(): BrickTextureSet {
+  if (!sharedDoorTex) {
+    sharedDoorTex = createDoorTextures();
+  }
+  return sharedDoorTex;
+}
 
 export interface InteractTarget {
   kind: 'seal' | 'mara_cell';
@@ -36,30 +45,84 @@ export class DoorGate {
     this.group = new THREE.Group();
     this.group.position.set(params.x, 0, params.z);
 
+    const doorTex = getDoorTextures();
     const panelMat = new THREE.MeshStandardMaterial({
-      color: params.color ?? 0x3b4052,
-      roughness: 0.65,
-      metalness: 0.35,
+      color: params.color ?? 0x454c66,
+      map: doorTex.map,
+      bumpMap: doorTex.bumpMap,
+      bumpScale: 0.05,
+      roughness: 0.62,
+      metalness: 0.28,
     });
     this.panel = new THREE.Mesh(
       new THREE.BoxGeometry(params.width, this.height, params.depth),
       panelMat,
     );
     this.panel.position.y = this.height * 0.5;
+    this.panel.castShadow = true;
+    this.panel.receiveShadow = true;
     this.group.add(this.panel);
 
+    // Architectural stone doorframe + glowing accent outline (stays in place when gate opens)
+    const isEastWest = params.width > params.depth;
+    const span = isEastWest ? params.width : params.depth;
+    const thick = (isEastWest ? params.depth : params.width) + 0.34;
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0x5c647d,
+      roughness: 0.78,
+      metalness: 0.08,
+    });
+
+    const postW = 0.36;
+    const postGeo = isEastWest
+      ? new THREE.BoxGeometry(postW, this.height + 0.35, thick)
+      : new THREE.BoxGeometry(thick, this.height + 0.35, postW);
+    const leftPost = new THREE.Mesh(postGeo, frameMat);
+    const rightPost = new THREE.Mesh(postGeo, frameMat);
+    if (isEastWest) {
+      leftPost.position.set(-span * 0.5 - postW * 0.35, (this.height + 0.35) * 0.5, 0);
+      rightPost.position.set(span * 0.5 + postW * 0.35, (this.height + 0.35) * 0.5, 0);
+    } else {
+      leftPost.position.set(0, (this.height + 0.35) * 0.5, -span * 0.5 - postW * 0.35);
+      rightPost.position.set(0, (this.height + 0.35) * 0.5, span * 0.5 + postW * 0.35);
+    }
+    this.group.add(leftPost, rightPost);
+
+    const headerGeo = isEastWest
+      ? new THREE.BoxGeometry(span + postW * 2.1, 0.42, thick + 0.08)
+      : new THREE.BoxGeometry(thick + 0.08, 0.42, span + postW * 2.1);
+    const header = new THREE.Mesh(headerGeo, frameMat);
+    header.position.y = this.height + 0.16;
+    this.group.add(header);
+
     if (params.accentColor !== undefined) {
-      const band = new THREE.Mesh(
-        new THREE.BoxGeometry(params.width + 0.06, 0.28, params.depth + 0.06),
-        new THREE.MeshStandardMaterial({
-          color: params.accentColor,
-          emissive: params.accentColor,
-          emissiveIntensity: 0.7,
-          flatShading: true,
-        }),
-      );
-      band.position.y = 0.4;
-      this.panel.add(band);
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: params.accentColor,
+        emissive: params.accentColor,
+        emissiveIntensity: 1.65,
+        roughness: 0.2,
+      });
+      // Glowing rune outline inside the doorway frame
+      const trimT = 0.11;
+      const trimDepth = thick + 0.04;
+      const sideTrimGeo = isEastWest
+        ? new THREE.BoxGeometry(trimT, this.height - 0.1, trimDepth)
+        : new THREE.BoxGeometry(trimDepth, this.height - 0.1, trimT);
+      const tLeft = new THREE.Mesh(sideTrimGeo, glowMat);
+      const tRight = new THREE.Mesh(sideTrimGeo, glowMat);
+      if (isEastWest) {
+        tLeft.position.set(-span * 0.5 + 0.02, this.height * 0.5, 0);
+        tRight.position.set(span * 0.5 - 0.02, this.height * 0.5, 0);
+      } else {
+        tLeft.position.set(0, this.height * 0.5, -span * 0.5 + 0.02);
+        tRight.position.set(0, this.height * 0.5, span * 0.5 - 0.02);
+      }
+      const topTrimGeo = isEastWest
+        ? new THREE.BoxGeometry(span + 0.08, trimT, trimDepth)
+        : new THREE.BoxGeometry(trimDepth, trimT, span + 0.08);
+      const tTop = new THREE.Mesh(topTrimGeo, glowMat);
+      tTop.position.y = this.height - 0.04;
+      this.group.add(tLeft, tRight, tTop);
     }
   }
 

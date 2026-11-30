@@ -29,6 +29,7 @@ export class Player {
   public readonly viewmodelCamera: THREE.PerspectiveCamera;
   private readonly weaponGroup: THREE.Group;
   private readonly muzzleAnchor: THREE.Object3D;
+  private readonly muzzleFlashMesh: THREE.Mesh;
   private readonly muzzleLight: THREE.PointLight;
   private readonly crystalMat: THREE.MeshStandardMaterial;
 
@@ -64,6 +65,15 @@ export class Player {
       flatShading: true,
     });
     this.muzzleAnchor = new THREE.Object3D();
+    this.muzzleFlashMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.075, 0),
+      new THREE.MeshBasicMaterial({
+        color: 0xfff4b0,
+        transparent: true,
+        opacity: 0.95,
+      }),
+    );
+    this.muzzleFlashMesh.visible = false;
     this.muzzleLight = new THREE.PointLight(0xffd275, 0, 8, 1.8);
     this.muzzleLight.position.set(0.25, -0.1, -0.8);
     this.camera.add(this.muzzleLight);
@@ -78,37 +88,109 @@ export class Player {
     group.position.set(0.32, -0.26, -0.52);
 
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: 0x4b5563,
+      color: 0x677a96,
+      roughness: 0.48,
+      metalness: 0.28,
+      flatShading: true,
+    });
+    const darkMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4559,
       roughness: 0.55,
-      metalness: 0.25,
+      metalness: 0.45,
       flatShading: true,
     });
     const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xd49b4b,
-      roughness: 0.4,
-      metalness: 0.5,
+      color: 0xdba648,
+      roughness: 0.34,
+      metalness: 0.62,
+      flatShading: true,
+    });
+    const woodMat = new THREE.MeshStandardMaterial({
+      color: 0x6e472b,
+      roughness: 0.78,
+      flatShading: true,
+    });
+    const sleeveMat = new THREE.MeshStandardMaterial({
+      color: 0x556987,
+      roughness: 0.7,
+      flatShading: true,
+    });
+    const skinMat = new THREE.MeshStandardMaterial({
+      color: 0xe8c4a2,
+      roughness: 0.65,
       flatShading: true,
     });
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.42), bodyMat);
-    group.add(body);
+    // Stylized sleeve, brass cuff, and hand gripping the stock (matches demo foreground)
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, 0.24), sleeveMat);
+    sleeve.position.set(-0.08, -0.14, 0.21);
+    sleeve.rotation.set(0.22, 0.28, 0.12);
+    group.add(sleeve);
 
-    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.08), brassMat);
-    collar.position.set(0, 0.01, -0.19);
-    group.add(collar);
+    const cuff = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.115, 0.055), brassMat);
+    cuff.position.set(-0.06, -0.11, 0.11);
+    cuff.rotation.set(0.22, 0.28, 0.12);
+    group.add(cuff);
 
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.058, 0), this.crystalMat);
-    crystal.position.set(0, 0.075, -0.14);
-    crystal.scale.set(0.85, 0.85, 1.55);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.09, 0.1), skinMat);
+    hand.position.set(-0.04, -0.08, 0.03);
+    hand.rotation.set(0.1, 0.18, 0);
+    group.add(hand);
+
+    // Warm wooden under-stock
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.085, 0.36), woodMat);
+    stock.position.set(0, -0.055, 0.05);
+    group.add(stock);
+
+    // Sculpted faceted slate-blue receiver
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.115, 0.44), bodyMat);
+    receiver.position.set(0, 0.015, -0.02);
+    group.add(receiver);
+
+    // Top bevel rail
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.03, 0.42), darkMetalMat);
+    topRail.position.set(0, 0.08, -0.05);
+    group.add(topRail);
+
+    // Ornate stepped brass collar & side brackets
+    const rearBracket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.135, 0.07), brassMat);
+    rearBracket.position.set(0, 0.015, 0.04);
+    group.add(rearBracket);
+
+    const frontCollar = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.14, 0.085), brassMat);
+    frontCollar.position.set(0, 0.015, -0.17);
+    group.add(frontCollar);
+
+    // Brass cradle pedestal for the prominent glowing octahedron crystal
+    const cradle = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.065, 0.045, 6), brassMat);
+    cradle.position.set(0, 0.095, -0.07);
+    group.add(cradle);
+
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.078, 0), this.crystalMat);
+    crystal.position.set(0, 0.175, -0.07);
+    crystal.scale.set(0.95, 1.15, 0.95);
     group.add(crystal);
 
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.035, 0.22, 6), brassMat);
+    // Faceted slate-blue + brass barrel with iron front sight
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.28, 6), bodyMat);
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.01, -0.32);
+    barrel.position.set(0, 0.025, -0.34);
     group.add(barrel);
 
-    this.muzzleAnchor.position.set(0, 0.01, -0.45);
+    const barrelTip = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.045, 6), brassMat);
+    barrelTip.rotation.x = Math.PI / 2;
+    barrelTip.position.set(0, 0.025, -0.46);
+    group.add(barrelTip);
+
+    const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.04, 0.024), brassMat);
+    frontSight.position.set(0, 0.072, -0.45);
+    group.add(frontSight);
+
+    this.muzzleAnchor.position.set(0, 0.025, -0.5);
     group.add(this.muzzleAnchor);
+
+    this.muzzleFlashMesh.position.set(0, 0.025, -0.51);
+    group.add(this.muzzleFlashMesh);
 
     return group;
   }
@@ -209,9 +291,14 @@ export class Player {
     this.recoilOffset = Math.max(0, this.recoilOffset - dt * 0.35);
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
-      this.muzzleLight.intensity = (this.muzzleFlashTimer / 0.065) * 14;
+      const ratio = this.muzzleFlashTimer / 0.065;
+      this.muzzleLight.intensity = ratio * 16;
+      this.muzzleFlashMesh.visible = true;
+      this.muzzleFlashMesh.scale.set(ratio * 1.1, ratio * 1.1, ratio * 2.2);
+      this.muzzleFlashMesh.rotation.z += dt * 40;
     } else {
       this.muzzleLight.intensity = 0;
+      this.muzzleFlashMesh.visible = false;
     }
 
     if (this.shakeTimer > 0) {

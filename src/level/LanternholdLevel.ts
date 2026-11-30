@@ -11,6 +11,44 @@ import type { EncounterId } from '../game/Encounter';
 import type { SealId } from '../game/RunState';
 import { makeBoxFromCenter, type BoxCollider2D, type Vec2XZ } from '../physics/collision';
 import { NavGrid } from '../physics/navgrid';
+import {
+  createFlagstoneTextures,
+  createStoneBrickTextures,
+  createWoodTextures,
+} from './ProceduralTextures';
+
+/**
+ * Scales BoxGeometry UVs proportionally to world dimensions so brick textures
+ * keep uniform stone size on both narrow pillars and long walls.
+ */
+function makeTiledBoxGeometry(
+  width: number,
+  height: number,
+  depth: number,
+  tileW = 3.2,
+  tileH = 2.8,
+): THREE.BoxGeometry {
+  const geo = new THREE.BoxGeometry(width, height, depth);
+  const uv = geo.attributes.uv;
+  // BoxGeometry face order: +X, -X (depth x height), +Y, -Y (width x depth), +Z, -Z (width x height)
+  const faceScales: [number, number][] = [
+    [depth / tileW, height / tileH],
+    [depth / tileW, height / tileH],
+    [width / tileW, depth / tileW],
+    [width / tileW, depth / tileW],
+    [width / tileW, height / tileH],
+    [width / tileW, height / tileH],
+  ];
+  for (let f = 0; f < 6; f++) {
+    const [su, sv] = faceScales[f];
+    const base = f * 4;
+    for (let v = 0; v < 4; v++) {
+      uv.setXY(base + v, uv.getX(base + v) * su, uv.getY(base + v) * sv);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
 
 export interface WallBlock {
   x: number;
@@ -74,21 +112,35 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const colliders: BoxCollider2D[] = [];
 
   const WALL_H = 4.6;
-  const HUB_STONE = 0x5c6070;
-  const DARK_STONE = 0x454957;
-  const PILLAR_STONE = 0x73778a;
-  const CISTERN_WALL = 0x3b6e8c;
-  const FORGE_WALL = 0x8c523b;
-  const VAULT_WALL = 0x544a6b;
-  const SERVICE_WALL = 0x5c5749;
+  const HUB_STONE = 0x7a859e;
+  const DARK_STONE = 0x5c6478;
+  const PILLAR_STONE = 0x8691ab;
+  const CISTERN_WALL = 0x568fb0;
+  const FORGE_WALL = 0xa86c52;
+  const VAULT_WALL = 0x70638f;
+  const SERVICE_WALL = 0x877b66;
+
+  const stoneTex = createStoneBrickTextures(101);
+  const floorTex = createFlagstoneTextures(202);
+  floorTex.map.repeat.set(14, 16);
+  floorTex.bumpMap.repeat.set(14, 16);
+  const woodTex = createWoodTextures(303);
 
   // Floor covering full fortress + outdoor courtyard
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(52, 62),
-    new THREE.MeshStandardMaterial({ color: 0x3d414d, roughness: 0.9, metalness: 0.05 }),
+    new THREE.MeshStandardMaterial({
+      color: 0x7c869c,
+      map: floorTex.map,
+      bumpMap: floorTex.bumpMap,
+      bumpScale: 0.04,
+      roughness: 0.88,
+      metalness: 0.05,
+    }),
   );
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(-2, 0, 0);
+  floor.receiveShadow = true;
   group.add(floor);
 
   // Bright outdoor victory courtyard grass/stone beyond the Exit Gate (x < -14.5)
@@ -98,19 +150,21 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   );
   courtyard.rotation.x = -Math.PI / 2;
   courtyard.position.set(-18.5, 0.015, 0);
+  courtyard.receiveShadow = true;
   group.add(courtyard);
 
-  // Subtle decorative flagstones for speed sense
+  // Subtle raised accent flagstones for depth & speed sense
   const tileMat = new THREE.MeshStandardMaterial({
-    color: 0x4b5060,
+    color: 0x626c82,
     roughness: 0.85,
   });
-  const tileGeo = new THREE.BoxGeometry(1.7, 0.03, 1.7);
+  const tileGeo = new THREE.BoxGeometry(1.5, 0.035, 1.5);
   for (let gx = -16; gx <= 16; gx += 3) {
     for (let gz = -24; gz <= 24; gz += 3) {
       if ((Math.abs(gx) + Math.abs(gz)) % 6 === 0) {
         const tile = new THREE.Mesh(tileGeo, tileMat);
-        tile.position.set(gx, 0.01, gz);
+        tile.position.set(gx, 0.015, gz);
+        tile.receiveShadow = true;
         group.add(tile);
       }
     }
@@ -119,11 +173,20 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   // Ceiling over indoor fortress (stops at x = -14.5 so outdoor courtyard opens to sky!)
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(34, 58),
-    new THREE.MeshStandardMaterial({ color: 0x2b2e3a, roughness: 0.95 }),
+    new THREE.MeshStandardMaterial({ color: 0x3b3538, roughness: 0.92 }),
   );
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.set(2.5, WALL_H, 0);
   group.add(ceiling);
+
+  // Warm recessed coffered ceiling bay over the Central Hub lantern
+  const hubCoffer = new THREE.Mesh(
+    new THREE.PlaneGeometry(8.2, 8.2),
+    new THREE.MeshStandardMaterial({ color: 0x8a7965, roughness: 0.85 }),
+  );
+  hubCoffer.rotation.x = Math.PI / 2;
+  hubCoffer.position.set(0, WALL_H - 0.02, 0);
+  group.add(hubCoffer);
 
   const walls: WallBlock[] = [
     // === HUB (interior x: -8..8, z: -8..8) ===
@@ -210,27 +273,105 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   ];
 
   const materialCache = new Map<number, THREE.MeshStandardMaterial>();
-  const getMat = (color: number): THREE.MeshStandardMaterial => {
-    let mat = materialCache.get(color);
+  const getMat = (color: number, textured = true): THREE.MeshStandardMaterial => {
+    const key = textured ? color : -color - 1;
+    let mat = materialCache.get(key);
     if (!mat) {
-      // BoxGeometry already has exact flat vertex normals; avoid flatShading dFdx/dFdy grazing artifacts
       mat = new THREE.MeshStandardMaterial({
         color,
-        roughness: 0.84,
-        metalness: 0.06,
+        map: textured ? stoneTex.map : undefined,
+        bumpMap: textured ? stoneTex.bumpMap : undefined,
+        bumpScale: textured ? 0.075 : 0,
+        roughness: 0.82,
+        metalness: 0.05,
       });
-      materialCache.set(color, mat);
+      materialCache.set(key, mat);
     }
     return mat;
   };
 
-  for (const wall of walls) {
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(wall.width, wall.height, wall.depth),
-      getMat(wall.color),
+  // Helper to build a sculpted storybook stone pillar (plinth base + shaft + stepped capital)
+  const addSculptedPillar = (wall: WallBlock) => {
+    const pGroup = new THREE.Group();
+    pGroup.position.set(wall.x, 0, wall.z);
+
+    const trimMat = getMat(wall.color, false);
+    const shaftMat = getMat(wall.color, true);
+    const baseW = wall.width;
+    const baseD = wall.depth;
+
+    // Stepped stone plinth base
+    const plinthLower = new THREE.Mesh(
+      new THREE.BoxGeometry(baseW * 1.12, 0.34, baseD * 1.12),
+      trimMat,
     );
-    mesh.position.set(wall.x, wall.height * 0.5, wall.z);
-    group.add(mesh);
+    plinthLower.position.y = 0.17;
+    plinthLower.castShadow = true;
+    plinthLower.receiveShadow = true;
+    pGroup.add(plinthLower);
+
+    const plinthUpper = new THREE.Mesh(
+      new THREE.BoxGeometry(baseW * 0.98, 0.24, baseD * 0.98),
+      trimMat,
+    );
+    plinthUpper.position.y = 0.46;
+    plinthUpper.castShadow = true;
+    plinthUpper.receiveShadow = true;
+    pGroup.add(plinthUpper);
+
+    // Main stone shaft (slightly inset for classic architectural profile)
+    const shaftH = wall.height - 1.18;
+    const shaft = new THREE.Mesh(
+      makeTiledBoxGeometry(baseW * 0.8, shaftH, baseD * 0.8, 2.2, 2.2),
+      shaftMat,
+    );
+    shaft.position.y = 0.58 + shaftH * 0.5;
+    shaft.castShadow = true;
+    shaft.receiveShadow = true;
+    pGroup.add(shaft);
+
+    // Stepped stone capital at top
+    const capLower = new THREE.Mesh(
+      new THREE.BoxGeometry(baseW * 0.98, 0.24, baseD * 0.98),
+      trimMat,
+    );
+    capLower.position.y = wall.height - 0.48;
+    capLower.castShadow = true;
+    pGroup.add(capLower);
+
+    const capUpper = new THREE.Mesh(
+      new THREE.BoxGeometry(baseW * 1.16, 0.36, baseD * 1.16),
+      trimMat,
+    );
+    capUpper.position.y = wall.height - 0.18;
+    capUpper.castShadow = true;
+    pGroup.add(capUpper);
+
+    group.add(pGroup);
+  };
+
+  for (const wall of walls) {
+    const isTallPillar =
+      wall.height >= 4.0 &&
+      wall.width <= 1.6 &&
+      wall.depth <= 1.6 &&
+      Math.abs(wall.width - wall.depth) < 0.05;
+
+    if (isTallPillar) {
+      addSculptedPillar(wall);
+    } else {
+      const useStoneTex = wall.height >= 2.0;
+      const geo = useStoneTex
+        ? makeTiledBoxGeometry(wall.width, wall.height, wall.depth, 3.2, 2.6)
+        : new THREE.BoxGeometry(wall.width, wall.height, wall.depth);
+      const mesh = new THREE.Mesh(geo, getMat(wall.color, useStoneTex));
+      mesh.position.set(wall.x, wall.height * 0.5, wall.z);
+      mesh.receiveShadow = true;
+      if (wall.height < WALL_H) {
+        mesh.castShadow = true;
+      }
+      group.add(mesh);
+    }
     colliders.push(makeBoxFromCenter(wall.x, wall.z, wall.width, wall.depth, undefined, wall.height));
   }
 
@@ -286,30 +427,37 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     colliders.push(door.collider);
   }
 
-  // === VAULT GATE SEAL SOCKETS (visible from Hub) ===
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.7, 0.9), getMat(DARK_STONE));
-  lintel.position.set(0, 4.1, -8.5);
+  // === VAULT GATE SEAL SOCKETS (framed stone medallions visible from Hub) ===
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.82, 1.05), getMat(DARK_STONE, false));
+  lintel.position.set(0, 4.15, -8.5);
   group.add(lintel);
+
+  const medallionMat = getMat(PILLAR_STONE, false);
+  const blueMedallion = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.34), medallionMat);
+  blueMedallion.position.set(-1.35, 4.12, -7.95);
+  const amberMedallion = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.34), medallionMat);
+  amberMedallion.position.set(1.35, 4.12, -7.95);
+  group.add(blueMedallion, amberMedallion);
 
   const blueSocketMat = new THREE.MeshStandardMaterial({
     color: 0x4cc9f0,
-    emissive: 0x1d70a2,
-    emissiveIntensity: 0.2,
+    emissive: 0x1d8cf0,
+    emissiveIntensity: 0.85,
     flatShading: true,
   });
-  const blueSocket = new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), blueSocketMat);
-  blueSocket.position.set(-1.1, 4.1, -8.0);
+  const blueSocket = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), blueSocketMat);
+  blueSocket.position.set(-1.35, 4.12, -7.75);
   group.add(blueSocket);
 
   const amberSocketMat = new THREE.MeshStandardMaterial({
     color: 0xffb703,
-    emissive: 0xb85d19,
-    emissiveIntensity: 0.2,
+    emissive: 0xe67e00,
+    emissiveIntensity: 0.85,
     flatShading: true,
   });
-  const amberSocket = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), amberSocketMat);
+  const amberSocket = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.48, 0.48), amberSocketMat);
   amberSocket.rotation.z = Math.PI / 4;
-  amberSocket.position.set(1.1, 4.1, -8.0);
+  amberSocket.position.set(1.35, 4.12, -7.75);
   group.add(amberSocket);
 
   // Wing signage crystals above Cistern & Forge entries in Hub
@@ -384,18 +532,84 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   forgeEmbers.scale.set(1.2, 0.7, 1.2);
   group.add(forgeEmbers);
 
-  // Chunky wooden ceiling rafters across Hub and Vault
-  const beamMat = new THREE.MeshStandardMaterial({ color: 0x3b322c, roughness: 0.88 });
-  for (const bz of [-4, 0, 4]) {
-    const hubBeam = new THREE.Mesh(new THREE.BoxGeometry(16, 0.28, 0.42), beamMat);
-    hubBeam.position.set(0, WALL_H - 0.14, bz);
-    group.add(hubBeam);
+  // Chunky warm wooden ceiling rafters + angled diagonal knee braces across Hub and Vault
+  const beamMat = new THREE.MeshStandardMaterial({
+    color: 0x8f5d38,
+    map: woodTex.map,
+    bumpMap: woodTex.bumpMap,
+    bumpScale: 0.04,
+    roughness: 0.82,
+  });
+  for (const bz of [-4, 4]) {
+    const hubBeamX = new THREE.Mesh(new THREE.BoxGeometry(16, 0.42, 0.46), beamMat);
+    hubBeamX.position.set(0, WALL_H - 0.21, bz);
+    group.add(hubBeamX);
+  }
+  for (const bx of [-4, 4]) {
+    const hubBeamZ = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 16), beamMat);
+    hubBeamZ.position.set(bx, WALL_H - 0.21, 0);
+    group.add(hubBeamZ);
+  }
+  // Angled diagonal timber knee-braces supporting the Hub rafters from the 4 pillars
+  const braceGeo = new THREE.BoxGeometry(0.24, 1.35, 0.24);
+  const pillarCoords: [number, number][] = [
+    [-4, -4],
+    [4, -4],
+    [-4, 4],
+    [4, 4],
+  ];
+  for (const [px, pz] of pillarCoords) {
+    const inwardX = px < 0 ? 1 : -1;
+    const inwardZ = pz < 0 ? 1 : -1;
+
+    const braceX = new THREE.Mesh(braceGeo, beamMat);
+    braceX.position.set(px + inwardX * 0.65, WALL_H - 0.82, pz);
+    braceX.rotation.z = inwardX * -Math.PI / 4;
+    group.add(braceX);
+
+    const braceZ = new THREE.Mesh(braceGeo, beamMat);
+    braceZ.position.set(px, WALL_H - 0.82, pz + inwardZ * 0.65);
+    braceZ.rotation.x = inwardZ * Math.PI / 4;
+    group.add(braceZ);
   }
   for (const bz of [-22, -16]) {
-    const vaultBeam = new THREE.Mesh(new THREE.BoxGeometry(16, 0.28, 0.42), beamMat);
-    vaultBeam.position.set(0, WALL_H - 0.14, bz);
+    const vaultBeam = new THREE.Mesh(new THREE.BoxGeometry(16, 0.36, 0.44), beamMat);
+    vaultBeam.position.set(0, WALL_H - 0.18, bz);
     group.add(vaultBeam);
   }
+
+  // Stylized warm wall sconces / torches in Hub & Vault
+  const sconceMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4052,
+    roughness: 0.5,
+    metalness: 0.6,
+  });
+  const flameMat = new THREE.MeshStandardMaterial({
+    color: 0xfff3b0,
+    emissive: 0xff9f1c,
+    emissiveIntensity: 2.6,
+    flatShading: true,
+  });
+  const addWallTorch = (x: number, z: number, offsetX: number, offsetZ: number) => {
+    const tGroup = new THREE.Group();
+    tGroup.position.set(x, 2.55, z);
+    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.36, 0.16), sconceMetalMat);
+    tGroup.add(bracket);
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.08, 0.18, 6), sconceMetalMat);
+    cup.position.set(offsetX, 0.14, offsetZ);
+    tGroup.add(cup);
+    const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), flameMat);
+    flame.position.set(offsetX, 0.34, offsetZ);
+    flame.scale.set(0.85, 1.35, 0.85);
+    tGroup.add(flame);
+    group.add(tGroup);
+  };
+  addWallTorch(-6.8, -7.9, 0, 0.16);
+  addWallTorch(6.8, -7.9, 0, 0.16);
+  addWallTorch(-7.9, -6.4, 0.16, 0);
+  addWallTorch(7.9, -6.4, -0.16, 0);
+  addWallTorch(-7.9, -19.5, 0.16, 0);
+  addWallTorch(7.9, -23.0, -0.16, 0);
 
   // Stylized low-poly storybook trees & lanterns in the Outdoor Victory Courtyard
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4c35, roughness: 0.9 });
@@ -469,38 +683,75 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   group.add(mara.group);
   colliders.push(mara.collider);
 
-  // === CENTRAL HUB LANTERN & LANDMARK LIGHTING ===
-  const hubChain = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 6), getMat(DARK_STONE));
-  hubChain.position.set(0, WALL_H - 0.6, 0);
-  group.add(hubChain);
+  // === CENTRAL HUB LANTERN (chained brass-ribbed octahedron) & LANDMARK LIGHTING ===
+  const chainMat = new THREE.MeshStandardMaterial({
+    color: 0x3a4052,
+    roughness: 0.45,
+    metalness: 0.65,
+  });
+  const lanternBrassMat = new THREE.MeshStandardMaterial({
+    color: 0xd49b4b,
+    roughness: 0.35,
+    metalness: 0.65,
+    flatShading: true,
+  });
+  for (let i = 0; i < 4; i++) {
+    const link = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 5, 8), chainMat);
+    link.position.set(0, WALL_H - 0.18 - i * 0.22, 0);
+    link.rotation.y = i % 2 === 0 ? 0 : Math.PI / 2;
+    group.add(link);
+  }
 
-  const hubLantern = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.48, 0),
+  const hubLanternGroup = new THREE.Group();
+  hubLanternGroup.position.set(0, WALL_H - 1.32, 0);
+  const lanternCore = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.56, 0),
     new THREE.MeshStandardMaterial({
-      color: 0xfff3c4,
-      emissive: 0xffa93a,
-      emissiveIntensity: 1.9,
+      color: 0xfff5c0,
+      emissive: 0xffb336,
+      emissiveIntensity: 2.4,
       flatShading: true,
     }),
   );
-  hubLantern.position.set(0, WALL_H - 1.45, 0);
-  group.add(hubLantern);
+  hubLanternGroup.add(lanternCore);
+  const lanternRing = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 4), lanternBrassMat);
+  lanternRing.rotation.y = Math.PI / 4;
+  hubLanternGroup.add(lanternRing);
+  const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.22, 4), lanternBrassMat);
+  lanternCap.position.y = 0.56;
+  lanternCap.rotation.y = Math.PI / 4;
+  hubLanternGroup.add(lanternCap);
+  group.add(hubLanternGroup);
 
-  group.add(new THREE.HemisphereLight(0xdce8ff, 0x3b3340, 0.72));
-  group.add(new THREE.AmbientLight(0xd8e0f0, 0.32));
+  group.add(new THREE.HemisphereLight(0xd8e6ff, 0x3b354a, 0.82));
+  group.add(new THREE.AmbientLight(0xcdd8f0, 0.28));
 
-  const addLight = (color: number, intensity: number, dist: number, x: number, y: number, z: number) => {
-    const l = new THREE.PointLight(color, intensity, dist, 1.4);
+  const addLight = (
+    color: number,
+    intensity: number,
+    dist: number,
+    x: number,
+    y: number,
+    z: number,
+    castShadow = false,
+  ) => {
+    const l = new THREE.PointLight(color, intensity, dist, 1.35);
     l.position.set(x, y, z);
+    if (castShadow) {
+      l.castShadow = true;
+      l.shadow.mapSize.set(1024, 1024);
+      l.shadow.bias = -0.0015;
+      l.shadow.radius = 3;
+    }
     group.add(l);
   };
-  addLight(0xffb85c, 30, 22, 0, 3.1, 0); // Hub
+  addLight(0xffbe5c, 42, 24, 0, 3.1, 0, true); // Hero Hub lantern with soft shadows
   addLight(0xffe0a3, 14, 14, -11.5, 3.2, 0); // Entrance hall
-  addLight(0x4fc3f7, 26, 20, -10, 3.3, 20); // Cistern
-  addLight(0xff8c42, 26, 20, 10, 3.3, 20); // Forge
+  addLight(0x4fc3f7, 30, 22, -10, 3.3, 20); // Cistern
+  addLight(0xff8c42, 30, 22, 10, 3.3, 20); // Forge
   addLight(0xffe0a3, 12, 12, 0, 3.1, 20); // Wing connector
-  addLight(0xc792ff, 26, 20, 0, 3.4, -19.5); // Vault
-  addLight(0xa8ffcf, 28, 18, -18.5, 4.0, 0); // Outdoor victory courtyard
+  addLight(0xc792ff, 34, 22, 0, 3.4, -19.5, true); // Vault with soft shadows
+  addLight(0xa8ffcf, 30, 18, -18.5, 4.0, 0); // Outdoor victory courtyard
 
   // === BAKED 2D A* NAVGRID (doors excluded so enemies patrol inside rooms cleanly) ===
   const staticWallsOnly = colliders.filter((c) => !c.id?.startsWith('door-'));

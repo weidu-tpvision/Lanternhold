@@ -308,9 +308,9 @@ export class Prowler extends Enemy {
       collisionRadius: PROWLER.collisionRadius * scale,
       hurtboxRadius: PROWLER.hurtboxRadius * scale,
       hurtboxHeight: PROWLER.hurtboxHeight * scale,
-      bodyColor: 0x3b3556,
-      accentColor: 0xffb703,
-      accentEmissive: 0xe87a00,
+      bodyColor: 0x4d3b6b,
+      accentColor: 0xffcb3d,
+      accentEmissive: 0xff9f1c,
       zone: options.zone,
       patrolPoints: options.patrolPoints,
     });
@@ -320,49 +320,91 @@ export class Prowler extends Enemy {
   }
 
   private buildMesh(): THREE.Group {
-    // Chunky storybook beast silhouette
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.72), this.bodyMat);
-    torso.position.y = 0.82;
-    this.visualRoot.add(torso);
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: 0x35284d,
+      roughness: 0.62,
+      metalness: 0.16,
+      flatShading: true,
+    });
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.52, 0.62), this.bodyMat);
-    head.position.set(0, 1.48, 0.16);
-    this.visualRoot.add(head);
+    const addPart = (mesh: THREE.Mesh, parent: THREE.Object3D = this.visualRoot) => {
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    };
 
-    // Horns
-    const hornGeo = new THREE.ConeGeometry(0.11, 0.36, 5);
-    const leftHorn = new THREE.Mesh(hornGeo, this.accentMat);
-    leftHorn.position.set(-0.24, 1.84, 0.1);
-    leftHorn.rotation.z = 0.25;
-    const rightHorn = new THREE.Mesh(hornGeo, this.accentMat);
-    rightHorn.position.set(0.24, 1.84, 0.1);
-    rightHorn.rotation.z = -0.25;
-    this.visualRoot.add(leftHorn, rightHorn);
+    // Sturdy stubby legs & blocky feet
+    const legGeo = new THREE.BoxGeometry(0.32, 0.42, 0.36);
+    const legL = addPart(new THREE.Mesh(legGeo, armorMat));
+    legL.position.set(-0.27, 0.21, 0);
+    const legR = addPart(new THREE.Mesh(legGeo, armorMat));
+    legR.position.set(0.27, 0.21, 0);
 
-    // Larger Vault Guardian wears a glowing center crest so it reads instantly as the boss
+    // Broad chunky storybook beast torso + belt plate
+    const torso = addPart(new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.92, 0.76), this.bodyMat));
+    torso.position.y = 0.86;
+
+    const belt = addPart(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.18, 0.8), armorMat));
+    belt.position.y = 0.48;
+
+    // Wide blocky head with overhanging brow ridge
+    const head = addPart(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.56, 0.66), this.bodyMat));
+    head.position.set(0, 1.52, 0.14);
+
+    const brow = addPart(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.14, 0.72), armorMat));
+    brow.position.set(0, 1.72, 0.16);
+
+    // Two-segment curved golden horns
+    const hornBaseGeo = new THREE.CylinderGeometry(0.08, 0.12, 0.24, 5);
+    const hornTipGeo = new THREE.ConeGeometry(0.085, 0.28, 5);
+
+    const leftHornBase = addPart(new THREE.Mesh(hornBaseGeo, this.accentMat));
+    leftHornBase.position.set(-0.34, 1.84, 0.1);
+    leftHornBase.rotation.z = 0.58;
+    const leftHornTip = addPart(new THREE.Mesh(hornTipGeo, this.accentMat));
+    leftHornTip.position.set(-0.44, 2.04, 0.1);
+    leftHornTip.rotation.z = 0.15;
+
+    const rightHornBase = addPart(new THREE.Mesh(hornBaseGeo, this.accentMat));
+    rightHornBase.position.set(0.34, 1.84, 0.1);
+    rightHornBase.rotation.z = -0.58;
+    const rightHornTip = addPart(new THREE.Mesh(hornTipGeo, this.accentMat));
+    rightHornTip.position.set(0.44, 2.04, 0.1);
+    rightHornTip.rotation.z = -0.15;
+
+    // Larger Vault Guardian wears a glowing center crown crest so it reads instantly as the boss
     if (this.scaleFactor > 1.15) {
-      const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), this.accentMat);
-      crest.position.set(0, 1.98, 0.14);
-      this.visualRoot.add(crest);
+      const crest = addPart(new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), this.accentMat));
+      crest.position.set(0, 2.04, 0.14);
     }
 
-    // Glowing eyes (+Z is forward for Enemy mesh)
-    const eyeGeo = new THREE.BoxGeometry(0.14, 0.1, 0.08);
+    // Glowing amber eyes (+Z is forward for Enemy mesh)
+    const eyeGeo = new THREE.BoxGeometry(0.16, 0.11, 0.08);
     const eyeL = new THREE.Mesh(eyeGeo, this.accentMat);
-    eyeL.position.set(-0.16, 1.52, 0.48);
+    eyeL.position.set(-0.18, 1.56, 0.47);
     const eyeR = new THREE.Mesh(eyeGeo, this.accentMat);
-    eyeR.position.set(0.16, 1.52, 0.48);
+    eyeR.position.set(0.18, 1.56, 0.47);
     this.visualRoot.add(eyeL, eyeR);
 
-    // Arms pivot for readable windup telegraph
+    // Segmented chunky arms & gauntlets pivoting for readable windup telegraph
     const arms = new THREE.Group();
-    arms.position.set(0, 1.15, 0.1);
-    const armGeo = new THREE.BoxGeometry(0.26, 0.72, 0.28);
-    const armL = new THREE.Mesh(armGeo, this.bodyMat);
-    armL.position.set(-0.62, -0.24, 0.22);
-    const armR = new THREE.Mesh(armGeo, this.bodyMat);
-    armR.position.set(0.62, -0.24, 0.22);
-    arms.add(armL, armR);
+    arms.position.set(0, 1.24, 0.08);
+    const shoulderGeo = new THREE.BoxGeometry(0.34, 0.34, 0.36);
+    const forearmGeo = new THREE.BoxGeometry(0.3, 0.58, 0.32);
+
+    const shL = addPart(new THREE.Mesh(shoulderGeo, armorMat), arms);
+    shL.position.set(-0.68, 0.02, 0.04);
+    const faL = addPart(new THREE.Mesh(forearmGeo, this.bodyMat), arms);
+    faL.position.set(-0.72, -0.34, 0.18);
+    faL.rotation.x = -0.25;
+
+    const shR = addPart(new THREE.Mesh(shoulderGeo, armorMat), arms);
+    shR.position.set(0.68, 0.02, 0.04);
+    const faR = addPart(new THREE.Mesh(forearmGeo, this.bodyMat), arms);
+    faR.position.set(0.72, -0.34, 0.18);
+    faR.rotation.x = -0.25;
+
     this.visualRoot.add(arms);
 
     return arms;
@@ -491,18 +533,32 @@ export class Spitter extends Enemy {
   }
 
   private buildMesh(): THREE.Mesh {
-    // Stylized hovering sentinel/imp silhouette distinct from the broad Prowler
+    // Stylized hovering crystal sentinel distinct from the broad Prowler
     const body = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), this.bodyMat);
     body.position.y = 1.15;
-    body.scale.set(0.85, 1.35, 0.85);
+    body.scale.set(0.88, 1.35, 0.88);
+    body.castShadow = true;
     this.visualRoot.add(body);
 
-    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.45, 5), this.bodyMat);
-    crown.position.y = 1.85;
+    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.48, 5), this.bodyMat);
+    crown.position.y = 1.88;
+    crown.castShadow = true;
     this.visualRoot.add(crown);
 
+    // Floating side crystal fins
+    const finGeo = new THREE.OctahedronGeometry(0.22, 0);
+    const finL = new THREE.Mesh(finGeo, this.bodyMat);
+    finL.position.set(-0.62, 1.28, -0.05);
+    finL.scale.set(0.55, 1.5, 0.8);
+    finL.castShadow = true;
+    const finR = new THREE.Mesh(finGeo, this.bodyMat);
+    finR.position.set(0.62, 1.28, -0.05);
+    finR.scale.set(0.55, 1.5, 0.8);
+    finR.castShadow = true;
+    this.visualRoot.add(finL, finR);
+
     // Charging orb core at the front (+Z)
-    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 0), this.accentMat);
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 0), this.accentMat);
     core.position.set(0, 1.25, 0.56);
     this.visualRoot.add(core);
 
