@@ -52,10 +52,12 @@ export class Player {
     // Separate viewmodel scene/camera rendered after clearDepth() so the rifle never clips walls
     this.viewmodelScene = new THREE.Scene();
     this.viewmodelCamera = new THREE.PerspectiveCamera(fov, aspect, 0.02, 5);
-    const vmHemi = new THREE.HemisphereLight(0xfff4e0, 0x3b3d4a, 1.35);
-    const vmDir = new THREE.DirectionalLight(0xffd28a, 1.2);
+    const vmHemi = new THREE.HemisphereLight(0xc2d8ff, 0x26293b, 0.9);
+    const vmDir = new THREE.DirectionalLight(0xffd28a, 1.35);
     vmDir.position.set(1.5, 2.5, 2.0);
-    this.viewmodelScene.add(vmHemi, vmDir);
+    const vmCrystalLight = new THREE.PointLight(0xffb84d, 2.2, 2.0, 1.5);
+    vmCrystalLight.position.set(0.32, -0.05, -0.58);
+    this.viewmodelScene.add(vmHemi, vmDir, vmCrystalLight);
 
     this.crystalMat = new THREE.MeshStandardMaterial({
       color: 0xfff0b3,

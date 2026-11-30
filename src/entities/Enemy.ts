@@ -1,8 +1,17 @@
 import * as THREE from 'three';
 import { ENEMY_COMMON, PROWLER, SPITTER } from '../config/balance';
+import { createContactShadowTexture } from '../level/ProceduralTextures';
 import { moveWithSlide, type BoxCollider2D, type Vec2XZ } from '../physics/collision';
 import type { NavGrid } from '../physics/navgrid';
 import { hasLineOfSight2D, type CylinderHurtbox } from '../physics/raycast';
+
+let sharedContactShadowTex: THREE.CanvasTexture | null = null;
+function getEnemyContactShadowTex(): THREE.CanvasTexture {
+  if (!sharedContactShadowTex) {
+    sharedContactShadowTex = createContactShadowTexture();
+  }
+  return sharedContactShadowTex;
+}
 
 export type EnemyState = 'patrol' | 'chase' | 'windup' | 'recovery' | 'defeated';
 
@@ -129,6 +138,20 @@ export abstract class Enemy {
     this.group.position.set(this.x, 0, this.z);
     this.visualRoot = new THREE.Group();
     this.group.add(this.visualRoot);
+
+    // Grounded soft contact shadow under the enemy's feet
+    const shadowSize = params.collisionRadius * 3.1;
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(shadowSize, shadowSize),
+      new THREE.MeshBasicMaterial({
+        map: getEnemyContactShadowTex(),
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = 0.025;
+    this.visualRoot.add(contactShadow);
   }
 
   public get isAlive(): boolean {

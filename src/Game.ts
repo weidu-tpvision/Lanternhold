@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { SoundEngine } from './audio/SoundEngine';
 import { INTERACT, MEDKIT, RIFLE, SIMULATION, SPITTER } from './config/balance';
 import { Prowler, Spitter, type Enemy } from './entities/Enemy';
@@ -19,6 +23,8 @@ import { EffectsManager, MedkitPickup, OrbProjectile } from './vfx/Effects';
 export class Game {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
   private readonly scene: THREE.Scene;
   private readonly player: Player;
   private readonly ui: HudAndMenus;
@@ -72,6 +78,20 @@ export class Game {
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
     this.scene.add(this.player.camera);
 
+    // HDR post-processing pipeline for selective emissive bloom (lanterns, torches, bolts, seals)
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.composer.setSize(window.innerWidth, window.innerHeight);
+    this.composer.addPass(new RenderPass(this.scene, this.player.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.42, // bloom strength
+      0.55, // bloom radius
+      0.92, // HDR threshold so only bright emissives glow
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+
     this.ui = new HudAndMenus(uiRoot, this.settings, {
       onPlay: () => this.startOrResume(),
       onRetryCheckpoint: () => this.retryFromCheckpoint(),
@@ -92,6 +112,7 @@ export class Game {
   public dispose(): void {
     window.cancelAnimationFrame(this.rafId);
     this.clearRunScene();
+    this.composer.dispose();
     this.renderer.dispose();
   }
 
@@ -222,6 +243,8 @@ export class Game {
     window.addEventListener('resize', () => {
       this.player.setAspect(window.innerWidth / window.innerHeight);
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.composer.setSize(window.innerWidth, window.innerHeight);
+      this.bloomPass.setSize(window.innerWidth, window.innerHeight);
     });
 
     window.addEventListener('keydown', (event) => {
@@ -727,7 +750,7 @@ export class Game {
     }
 
     this.renderer.clear();
-    this.renderer.render(this.scene, this.player.camera);
+    this.composer.render();
     if (this.mode !== 'won') {
       this.renderer.clearDepth();
       this.renderer.render(this.player.viewmodelScene, this.player.viewmodelCamera);

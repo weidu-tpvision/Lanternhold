@@ -49,9 +49,10 @@ export class DoorGate {
     const panelMat = new THREE.MeshStandardMaterial({
       color: params.color ?? 0x454c66,
       map: doorTex.map,
-      bumpMap: doorTex.bumpMap,
-      bumpScale: 0.05,
-      roughness: 0.62,
+      normalMap: doorTex.normalMap,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: doorTex.roughnessMap,
+      roughness: 0.72,
       metalness: 0.28,
     });
     this.panel = new THREE.Mesh(
