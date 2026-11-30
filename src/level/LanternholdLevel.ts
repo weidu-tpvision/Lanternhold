@@ -37,7 +37,7 @@ function getLevelTextures() {
 
 /**
  * Builds a hand-hewn, irregular low-poly dungeon stone block (~1x1x1 centered at origin).
- * Uses a slightly sculpted polygonal silhouette + deep low-poly chamfer + organic vertex
+ * Uses a sculpted polygonal silhouette, low-poly chamfer, and organic vertex
  * perturbation so stones read as carved quarry rock rather than perfect cubes or bricks.
  */
 function createDungeonStoneVariant(variantSeed: number): THREE.BufferGeometry {
@@ -48,8 +48,8 @@ function createDungeonStoneVariant(variantSeed: number): THREE.BufferGeometry {
   };
 
   // Slightly irregular 8-point chiseled stone contour (not a perfect rectangle)
-  const hw = 0.4;
-  const hh = 0.4;
+  const hw = 0.435;
+  const hh = 0.435;
   const j = () => (rand() - 0.5) * 0.06;
   const pts: [number, number][] = [
     [-hw + j(), -hh + j()],
@@ -70,10 +70,10 @@ function createDungeonStoneVariant(variantSeed: number): THREE.BufferGeometry {
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.68,
+    depth: 0.78,
     bevelEnabled: true,
-    bevelThickness: 0.16,
-    bevelSize: 0.095,
+    bevelThickness: 0.11,
+    bevelSize: 0.06,
     bevelSegments: 1,
     curveSegments: 1,
   });
@@ -437,7 +437,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const getMortarMat = (color: number): THREE.MeshStandardMaterial => {
     let mat = mortarMatCache.get(color);
     if (!mat) {
-      // Natural shaded stone-grey backing so even close-up bevel seams never show black voids
+      // Shade the solid mortar backing below the raised stone faces.
       const backing = new THREE.Color(color).multiplyScalar(0.72);
       mat = new THREE.MeshStandardMaterial({
         color: backing,
@@ -465,8 +465,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     const usableSpan = span - margin * 2;
     if (usableSpan < 0.45) return;
 
-    // 5 chunky dungeon stone courses whose beveled skirts interlock tightly (+4.5 cm overlap)
-    // so standing nose-to-wall shows crisp chiseled V-seams with zero open gaps
+    // Overlap the beveled skirts so the broader stone faces are separated by narrow joints.
     const rows = 5;
     const rowH = wall.height / rows;
     const overlap = 0.045;
@@ -480,8 +479,8 @@ export function buildLanternholdLevel(): LanternholdLevelData {
       stoneW: number,
       stoneH: number,
     ) => {
-      // Deeply rooted stones with chunky 3.5–13 cm protrusion so no void appears behind bevels
-      const protrude = 0.035 + nextBrickRand() * 0.095;
+      // Keep neighboring faces close in depth to limit exposed side facets.
+      const protrude = 0.055 + nextBrickRand() * 0.045;
       const blockDepth = 0.36;
       const faceOffset = side * (thickness * 0.5 + protrude - blockDepth * 0.5);
 
