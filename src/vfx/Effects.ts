@@ -4,9 +4,10 @@ import type { BoxCollider2D } from '../physics/collision';
 import { sweepSegmentVsCircle2D, sweepSegmentVsWalls2D } from '../physics/raycast';
 
 interface TracerBeam {
-  mesh: THREE.Mesh;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   life: number;
   maxLife: number;
+  initialOpacity: number;
 }
 
 interface SparkParticle {
@@ -28,6 +29,11 @@ export class EffectsManager {
     this.scene = scene;
   }
 
+  private addTracer(mesh: TracerBeam['mesh'], life: number): void {
+    this.scene.add(mesh);
+    this.tracers.push({ mesh, life, maxLife: life, initialOpacity: mesh.material.opacity });
+  }
+
   public spawnBoltTracer(start: THREE.Vector3, end: THREE.Vector3): void {
     const dir = new THREE.Vector3().subVectors(end, start);
     const len = dir.length();
@@ -40,32 +46,30 @@ export class EffectsManager {
     );
 
     // Tapered bright white-gold energy beam (wider at muzzle, focused toward impact like demo.jpg)
-    const coreGeo = new THREE.CylinderGeometry(0.016, 0.042, len, 6);
+    const coreGeo = new THREE.CylinderGeometry(0.013, 0.028, len, 6);
     const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xfff9d6,
+      color: new THREE.Color(0xffdc7c).multiplyScalar(1.6),
       transparent: true,
       opacity: 1.0,
     });
     const coreMesh = new THREE.Mesh(coreGeo, coreMat);
     coreMesh.position.copy(mid);
     coreMesh.quaternion.copy(quat);
-    this.scene.add(coreMesh);
-    this.tracers.push({ mesh: coreMesh, life: 0.14, maxLife: 0.14 });
+    this.addTracer(coreMesh, 0.14);
 
     // Warm golden outer glow cone
-    const haloGeo = new THREE.CylinderGeometry(0.045, 0.115, len, 6);
+    const haloGeo = new THREE.CylinderGeometry(0.032, 0.06, len, 6);
     const haloMat = new THREE.MeshBasicMaterial({
       color: 0xffb833,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.34,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const haloMesh = new THREE.Mesh(haloGeo, haloMat);
     haloMesh.position.copy(mid);
     haloMesh.quaternion.copy(quat);
-    this.scene.add(haloMesh);
-    this.tracers.push({ mesh: haloMesh, life: 0.15, maxLife: 0.15 });
+    this.addTracer(haloMesh, 0.15);
   }
 
   public spawnImpactSparks(point: THREE.Vector3, color: number, count = 8): void {
@@ -81,7 +85,7 @@ export class EffectsManager {
       const spikeGeo = new THREE.OctahedronGeometry(0.11, 0);
       spikeGeo.scale(0.55, 3.4, 0.55);
       const spikeMat = new THREE.MeshBasicMaterial({
-        color: 0xfff6b8,
+        color: new THREE.Color(color).multiplyScalar(1.35),
         transparent: true,
         opacity: 0.96,
         blending: THREE.AdditiveBlending,
@@ -90,12 +94,11 @@ export class EffectsManager {
       const spike = new THREE.Mesh(spikeGeo, spikeMat);
       spike.position.copy(point);
       spike.rotation.set(rx, ry, rz);
-      this.scene.add(spike);
-      this.tracers.push({ mesh: spike, life: 0.16, maxLife: 0.16 });
+      this.addTracer(spike, 0.16);
     }
 
     // Bright glowing central impact core
-    const coreGeo = new THREE.OctahedronGeometry(0.22, 0);
+    const coreGeo = new THREE.OctahedronGeometry(0.16, 0);
     const coreMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -105,8 +108,7 @@ export class EffectsManager {
     });
     const core = new THREE.Mesh(coreGeo, coreMat);
     core.position.copy(point);
-    this.scene.add(core);
-    this.tracers.push({ mesh: core, life: 0.15, maxLife: 0.15 });
+    this.addTracer(core, 0.15);
 
     // Flying golden diamond sparks
     for (let i = 0; i < count; i++) {
@@ -139,11 +141,11 @@ export class EffectsManager {
       if (t.life <= 0) {
         this.scene.remove(t.mesh);
         t.mesh.geometry.dispose();
-        (t.mesh.material as THREE.Material).dispose();
+        t.mesh.material.dispose();
         this.tracers.splice(i, 1);
       } else {
         const ratio = t.life / t.maxLife;
-        (t.mesh.material as THREE.MeshBasicMaterial).opacity = ratio;
+        t.mesh.material.opacity = t.initialOpacity * ratio;
         t.mesh.scale.set(ratio, 1, ratio);
       }
     }
@@ -171,7 +173,7 @@ export class EffectsManager {
     for (const t of this.tracers) {
       this.scene.remove(t.mesh);
       t.mesh.geometry.dispose();
-      (t.mesh.material as THREE.Material).dispose();
+      t.mesh.material.dispose();
     }
     this.tracers.length = 0;
 

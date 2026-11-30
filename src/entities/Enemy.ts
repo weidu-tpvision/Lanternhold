@@ -222,8 +222,8 @@ export abstract class Enemy {
 
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer = Math.max(0, this.hitFlashTimer - ctx.dt);
-      this.bodyMat.emissive.setHex(this.hitFlashTimer > 0 ? 0xffffff : 0x000000);
-      this.bodyMat.emissiveIntensity = this.hitFlashTimer > 0 ? 0.75 : 0;
+      this.bodyMat.emissive.setHex(this.hitFlashTimer > 0 ? 0xe0b3ae : 0x000000);
+      this.bodyMat.emissiveIntensity = 0.27 * (this.hitFlashTimer / 0.12);
     }
 
     this.stepBehavior(ctx);
@@ -491,7 +491,8 @@ export class Prowler extends Enemy {
       this.faceToward(ctx.playerX, ctx.playerZ, ctx.dt, 7);
       // Clear visual telegraph: raise arms high & brighten glow
       const progress = 1 - Math.max(0, this.stateTimer / PROWLER.windupSeconds);
-      this.armsGroup.rotation.x = -progress * 2.1;
+      const lift = Math.sin((progress * Math.PI) / 2);
+      this.armsGroup.rotation.x = -lift * 2.55;
       this.accentMat.emissiveIntensity = 1.2 + progress * 2.4;
       this.visualRoot.position.y = Math.sin(progress * Math.PI) * 0.14;
 

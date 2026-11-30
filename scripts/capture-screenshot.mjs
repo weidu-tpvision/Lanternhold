@@ -61,14 +61,14 @@ function startServer() {
   });
 }
 
-async function waitForCdp(port, timeoutMs = 10000) {
+async function waitForCdp(port, pageUrl, timeoutMs = 10000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
       if (res.ok) {
         const list = await res.json();
-        const page = list.find((t) => t.type === 'page' && t.webSocketDebuggerUrl);
+        const page = list.find((t) => t.type === 'page' && t.url === pageUrl && t.webSocketDebuggerUrl);
         if (page) return page.webSocketDebuggerUrl;
       }
     } catch {
@@ -136,14 +136,15 @@ const launchArgs = [
 if (process.platform === 'win32') {
   launchArgs.push('--use-gl=angle', '--use-angle=d3d11');
 }
-launchArgs.push(`http://127.0.0.1:${port}/`);
+const pageUrl = `http://127.0.0.1:${port}/`;
+launchArgs.push(pageUrl);
 
-console.log('Launching headless browser on http://127.0.0.1:' + port);
+console.log('Launching headless browser on', pageUrl);
 const browser = spawn(browserPath, launchArgs, { stdio: 'ignore' });
 
 let exitCode = 0;
 try {
-  const wsUrl = await waitForCdp(CDP_PORT);
+  const wsUrl = await waitForCdp(CDP_PORT, pageUrl);
   const { ws, send } = await createCdpClient(wsUrl);
   await send('Page.enable');
   await send('Runtime.enable');
@@ -154,32 +155,26 @@ try {
     mobile: false,
   });
 
-  await new Promise((r) => setTimeout(r, 1200));
-
-  // Click "Enter Lanternhold" and walk forward into the Hub
-  await send('Runtime.evaluate', {
-    expression: `
-      (() => {
-        const btn = document.getElementById('btn-start');
-        if (btn) btn.click();
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
-      })()
-    `,
-  });
-
-  await new Promise((r) => setTimeout(r, 900));
-
-  // Stop walking and fire a shot so the bolt beam & starburst impact are captured mid-frame
-  await send('Runtime.evaluate', {
-    expression: `
-      (() => {
-        window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
-        window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
-      })()
-    `,
-  });
-
-  await new Promise((r) => setTimeout(r, 60));
+  const request = {
+    awaitPromise: true,
+    returnByValue: true,
+    expression: `(${prepareCombatFrame.toString()})()`,
+  };
+  let capture;
+  const deadline = Date.now() + 4000;
+  while (!capture) {
+    try {
+      capture = await send('Runtime.evaluate', request);
+    } catch (error) {
+      if (!error.message.includes('Execution context was destroyed') || Date.now() >= deadline) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  if (capture.exceptionDetails) {
+    throw new Error(capture.exceptionDetails.exception?.description ?? capture.exceptionDetails.text);
+  }
 
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   fs.mkdirSync(path.dirname(OUT_PATH), { recursive: true });
@@ -199,4 +194,107 @@ try {
     // Ignore transient Windows file lock on headless profile dir
   }
   process.exit(exitCode);
+}
+
+async function prepareCombatFrame() {
+  const deadline = performance.now() + 4000;
+  while (!document.querySelector('#btn-start')) {
+    if (performance.now() >= deadline) throw new Error('Lanternhold did not reach the title screen');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+
+  const viewport = document.querySelector('#game-canvas');
+  // Supply pointer lock in the capture tab so synthetic mouse input reaches the normal controls.
+  viewport.requestPointerLock = () => Promise.resolve();
+  Object.defineProperty(document, 'pointerLockElement', { get: () => viewport });
+
+  // Step the real game loop on demand so browser speed cannot change the shot timing.
+  let nextFrame;
+  let timestamp = performance.now();
+  window.requestAnimationFrame = (callback) => {
+    nextFrame = callback;
+    return 1;
+  };
+  while (!nextFrame) {
+    if (performance.now() >= deadline) throw new Error('The game did not start rendering');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  timestamp = performance.now();
+
+  const advance = (frames, stepMs = 1000 / 15) => {
+    for (let i = 0; i < frames; i++) {
+      timestamp += stepMs;
+      nextFrame(timestamp);
+    }
+  };
+  const key = (code, down) =>
+    window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
+  const walk = (code, frames) => {
+    key(code, true);
+    advance(frames);
+    key(code, false);
+    advance(2);
+  };
+
+  document.querySelector('#btn-start').click();
+  walk('KeyW', 29); // East from the entrance to the center of the Hub.
+  walk('KeyD', 13); // South so the Vault gate sits behind the approaching Prowler.
+
+  // Read the live minimap markers to aim at the moving target through normal input.
+  const map = document.querySelector('.minimap-wrap canvas');
+  const ctx = map.getContext('2d');
+  const readMarkers = () => {
+    const { width, height } = map;
+    const { data } = ctx.getImageData(0, 0, width, height);
+    let px = 0, pz = 0, ex = 0, ez = 0, playerPixels = 0, enemyPixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const x = (i / 4) % width;
+      const z = Math.floor(i / 4 / width);
+      const inHub = Math.abs((x - 8) * 41 / (width - 16) - 23.5) < 8 &&
+        Math.abs((z - 8) * 55 / (height - 16) - 27.5) < 8;
+      if (data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255 && data[i + 3] === 255) {
+        px += x;
+        pz += z;
+        playerPixels++;
+      } else if (inHub && data[i] === 255 && data[i + 1] === 107 && data[i + 2] === 107 && data[i + 3] === 255) {
+        ex += x;
+        ez += z;
+        enemyPixels++;
+      }
+    }
+    if (!enemyPixels || !playerPixels) throw new Error('Could not locate the Hub combatants on the map');
+    return {
+      dx: (ex / enemyPixels - px / playerPixels) * 41 / (width - 16),
+      dz: (ez / enemyPixels - pz / playerPixels) * 55 / (height - 16),
+    };
+  };
+
+  let target = readMarkers();
+  for (let frame = 0; frame < 30; frame++) {
+    if (Math.hypot(target.dx, target.dz) <= 2.2) break;
+    advance(1);
+    target = readMarkers();
+  }
+  walk('KeyD', 5); // Back away from the Prowler as it raises its arms.
+  target = readMarkers();
+
+  const sensitivity = 0.0022;
+  const yawChange = Math.atan2(-target.dx, -target.dz) + Math.PI / 2;
+  const wrappedYaw = Math.atan2(Math.sin(yawChange), Math.cos(yawChange));
+  const lookX = -wrappedYaw / sensitivity;
+  const lookY = Math.atan2(0.52, Math.hypot(target.dx, target.dz)) / sensitivity;
+  const events = Math.ceil(Math.max(Math.abs(lookX), Math.abs(lookY)) / 180);
+  for (let i = 0; i < events; i++) {
+    document.dispatchEvent(new MouseEvent('mousemove', {
+      movementX: lookX / events,
+      movementY: lookY / events,
+    }));
+  }
+
+  key('Space', true);
+  advance(1, 1000 / 30);
+  key('Space', false);
+  if (!document.querySelector('#crosshair-hit.active')) {
+    throw new Error('The screenshot shot did not hit the Prowler');
+  }
 }

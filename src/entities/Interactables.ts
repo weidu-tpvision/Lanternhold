@@ -37,6 +37,7 @@ export class DoorGate {
     height?: number;
     color?: number;
     accentColor?: number;
+    chamferedTop?: boolean;
   }) {
     this.id = params.id;
     this.height = params.height ?? 3.9;
@@ -100,12 +101,29 @@ export class DoorGate {
       const glowMat = new THREE.MeshStandardMaterial({
         color: params.accentColor,
         emissive: params.accentColor,
-        emissiveIntensity: 0.78,
+        emissiveIntensity: params.chamferedTop ? 1.25 : 0.78,
         roughness: 0.3,
       });
       // Subtle crisp glowing rune outline inside the doorway frame
       const trimT = 0.07;
       const trimDepth = thick + 0.04;
+      if (isEastWest && params.chamferedTop) {
+        const x = span * 0.5;
+        const y = this.height;
+        const cut = 0.65;
+        const outer: [number, number][] = [
+          [-x, 0], [-x, y - cut], [-x + cut, y], [x - cut, y], [x, y - cut], [x, 0],
+        ];
+        const inner: [number, number][] = [
+          [x - 0.10, 0], [x - 0.10, y - cut - 0.04], [x - cut - 0.04, y - 0.10],
+          [-x + cut + 0.04, y - 0.10], [-x + 0.10, y - cut - 0.04], [-x + 0.10, 0],
+        ];
+        const outline = new THREE.Shape([...outer, ...inner].map(([px, py]) => new THREE.Vector2(px, py)));
+        const geo = new THREE.ExtrudeGeometry(outline, { depth: trimDepth, bevelEnabled: false });
+        geo.translate(0, 0, -trimDepth * 0.5);
+        this.group.add(new THREE.Mesh(geo, glowMat));
+        return;
+      }
       const sideTrimGeo = isEastWest
         ? new THREE.BoxGeometry(trimT, this.height - 0.1, trimDepth)
         : new THREE.BoxGeometry(trimDepth, this.height - 0.1, trimT);

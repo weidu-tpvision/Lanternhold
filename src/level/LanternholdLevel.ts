@@ -158,9 +158,9 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const colliders: BoxCollider2D[] = [];
 
   const WALL_H = 4.6;
-  const HUB_STONE = 0x7b8dab;
+  const HUB_STONE = 0x63789a;
   const DARK_STONE = 0x5c6882;
-  const PILLAR_STONE = 0x7687a6;
+  const PILLAR_STONE = 0x667da1;
   const CISTERN_WALL = 0x5891b8;
   const FORGE_WALL = 0xa86f58;
   const VAULT_WALL = 0x726799;
@@ -172,7 +172,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(52, 62),
     new THREE.MeshStandardMaterial({
-      color: 0x7c879e,
+      color: 0x727f98,
       roughness: 0.92,
       metalness: 0.04,
     }),
@@ -192,7 +192,32 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   courtyard.receiveShadow = true;
   group.add(courtyard);
 
-  // Subtle scattered raised flagstones matching demo.jpg
+  // Broad, staggered Hub flagstones with narrow joints above the underlying floor.
+  const hubSlabs = new THREE.InstancedMesh(
+    new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshStandardMaterial({ roughness: 0.94 }),
+    4 * (5 + 6),
+  );
+  const slabTransform = new THREE.Object3D();
+  const slabColor = new THREE.Color();
+  let slabIndex = 0;
+  for (let row = 0; row < 8; row++) {
+    const stagger = row % 2 === 0 ? 0 : 1.6;
+    for (let edge = -8 - stagger; edge < 8; edge += 3.2) {
+      const start = Math.max(-8, edge);
+      const end = Math.min(8, edge + 3.2);
+      slabTransform.position.set((start + end) / 2, 0.012, -7 + row * 2);
+      slabTransform.scale.set(end - start - 0.034, 1, 1.965);
+      slabTransform.updateMatrix();
+      slabColor.setHex(0x818da4).multiplyScalar(0.86 + ((row * 7 + slabIndex * 3) % 9) * 0.024);
+      hubSlabs.setMatrixAt(slabIndex, slabTransform.matrix);
+      hubSlabs.setColorAt(slabIndex++, slabColor);
+    }
+  }
+  hubSlabs.receiveShadow = true;
+  group.add(hubSlabs);
+
+  // Scattered flagstones in the rest of the fortress.
   const tileMat = new THREE.MeshStandardMaterial({
     color: 0x6f7b94,
     roughness: 0.88,
@@ -200,6 +225,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   const tileGeo = new THREE.BoxGeometry(1.45, 0.035, 1.45);
   for (let gx = -15; gx <= 15; gx += 3.5) {
     for (let gz = -24; gz <= 24; gz += 3.5) {
+      if (Math.abs(gx) < 8.75 && Math.abs(gz) < 8.75) continue;
       if ((Math.round(Math.abs(gx)) + Math.round(Math.abs(gz))) % 7 === 0) {
         const tile = new THREE.Mesh(tileGeo, tileMat);
         tile.position.set(gx, 0.015, gz);
@@ -221,7 +247,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   // Warm recessed coffered ceiling bay over the Central Hub lantern
   const hubCoffer = new THREE.Mesh(
     new THREE.PlaneGeometry(8.2, 8.2),
-    new THREE.MeshStandardMaterial({ color: 0x8a7965, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: 0x74727a, roughness: 0.85 }),
   );
   hubCoffer.rotation.x = Math.PI / 2;
   hubCoffer.position.set(0, WALL_H - 0.02, 0);
@@ -398,8 +424,8 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     }
 
     // Flared octagonal capital + thick top abacus slab meeting the wooden rafters
-    addOctPart(r * 1.12, r * 0.92, 0.26, wall.height - 0.49, drumDarkMat);
-    addOctPart(r * 1.24, r * 1.18, 0.36, wall.height - 0.18, trimMat);
+    addOctPart(r * 1.25, r * 0.92, 0.26, wall.height - 0.49, drumDarkMat);
+    addOctPart(r * 1.38, r * 1.29, 0.36, wall.height - 0.18, trimMat);
 
     group.add(pGroup);
   };
@@ -624,6 +650,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
       depth: 0.6,
       color: 0x453b5e,
       accentColor: 0xd4a5ff,
+      chamferedTop: true,
     }),
     service: new DoorGate({
       id: 'door-service',
@@ -656,9 +683,10 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   group.add(lintel);
 
   const medallionMat = getMat(PILLAR_STONE);
-  const blueMedallion = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.34), medallionMat);
+  const medallionGeo = new THREE.CylinderGeometry(0.52, 0.63, 0.32, 6).rotateX(Math.PI / 2);
+  const blueMedallion = new THREE.Mesh(medallionGeo, medallionMat);
   blueMedallion.position.set(-1.35, 4.12, -7.95);
-  const amberMedallion = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 0.34), medallionMat);
+  const amberMedallion = new THREE.Mesh(medallionGeo, medallionMat);
   amberMedallion.position.set(1.35, 4.12, -7.95);
   group.add(blueMedallion, amberMedallion);
 
@@ -760,7 +788,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     color: 0xb57c47,
     map: woodTex.map,
     normalMap: woodTex.normalMap,
-    normalScale: new THREE.Vector2(0.8, 0.8),
+    normalScale: new THREE.Vector2(0.2, 0.2),
     roughnessMap: woodTex.roughnessMap,
     roughness: 0.82,
   });
@@ -779,7 +807,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     group.add(hubBeamZ);
   }
   // Angled diagonal timber knee-braces supporting the Hub rafters from the 4 pillars
-  const braceGeo = new THREE.BoxGeometry(0.24, 1.35, 0.24);
+  const braceGeo = new THREE.BoxGeometry(0.34, 1.9, 0.36);
   const pillarCoords: [number, number][] = [
     [-4, -4],
     [4, -4],
@@ -791,13 +819,13 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     const inwardZ = pz < 0 ? 1 : -1;
 
     const braceX = new THREE.Mesh(braceGeo, beamMat);
-    braceX.position.set(px + inwardX * 0.65, WALL_H - 0.82, pz);
+    braceX.position.set(px + inwardX * 0.72, WALL_H - 0.94, pz);
     braceX.rotation.z = inwardX * -Math.PI / 4;
     braceX.castShadow = true;
     group.add(braceX);
 
     const braceZ = new THREE.Mesh(braceGeo, beamMat);
-    braceZ.position.set(px, WALL_H - 0.82, pz + inwardZ * 0.65);
+    braceZ.position.set(px, WALL_H - 0.94, pz + inwardZ * 0.72);
     braceZ.rotation.x = inwardZ * Math.PI / 4;
     braceZ.castShadow = true;
     group.add(braceZ);
@@ -1019,9 +1047,8 @@ export function buildLanternholdLevel(): LanternholdLevelData {
 
   group.add(hubLanternGroup);
 
-  // Cool slate-blue ambient fill balanced against the warm golden Hub lantern (matches demo.jpg color harmony)
-  group.add(new THREE.HemisphereLight(0x88aae8, 0x2a324d, 0.58));
-  group.add(new THREE.AmbientLight(0x7c96cc, 0.16));
+  group.add(new THREE.HemisphereLight(0xa6bee8, 0x44485e, 0.83));
+  group.add(new THREE.AmbientLight(0x91a8d2, 0.19));
 
   const addLight = (
     color: number,
@@ -1043,10 +1070,14 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     }
     group.add(l);
   };
-  addLight(0xffb84d, 44, 25, 0, 3.05, 0, true); // Hero Hub lantern — warm golden glow with soft shadows
-  addLight(0xff9f38, 10, 10, -6.5, 2.8, -7.2); // Warm Hub NW torch pool
-  addLight(0xff9f38, 10, 10, 6.5, 2.8, -7.2); // Warm Hub NE torch pool
-  addLight(0xffe0a3, 18, 15, -11.5, 3.2, 0); // Entrance hall
+  addLight(0xffcd82, 24, 8.5, 0, 3.05, 0, true); // Central lantern
+  addLight(0xffb36d, 5.5, 5.2, -6.5, 2.8, -7.2);
+  addLight(0xffb36d, 5.5, 5.2, 6.5, 2.8, -7.2);
+  addLight(0xb2c7e8, 10, 14, 0, 2.4, 5.4); // Cool fill across the Hub floor and north wall
+  addLight(0x9571e3, 4, 4.1, 0, 2.7, -7.25);
+  addLight(0x52c7ff, 3, 3.5, -5.5, 2.8, 7.55);
+  addLight(0xffb95e, 3, 3.5, 5.5, 2.8, 7.55);
+  addLight(0xffe0a3, 13, 8, -11.5, 3.2, 0); // Entrance hall
   addLight(0x4fc3f7, 38, 24, -10, 3.3, 20); // Cistern
   addLight(0xff8c42, 38, 24, 10, 3.3, 20); // Forge
   addLight(0xffe0a3, 15, 13, 0, 3.1, 20); // Wing connector
