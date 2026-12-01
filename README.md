@@ -52,7 +52,7 @@ The victory recap shows active elapsed time, damage taken, Guardian weak-point h
 ## Quick Start
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) 20+ (with `npm`)
+- [Node.js](https://nodejs.org/) 22+ (with `npm`)
 - A modern desktop browser with WebGL 2 and Pointer Lock support (Chrome, Edge, Firefox, Safari)
 
 ### Install & Run

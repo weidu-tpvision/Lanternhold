@@ -16,6 +16,7 @@ import {
   LEVEL_MEDKIT_SPAWNS,
   LEVEL_WALLS,
   MARA_ROUTE,
+  VAULT_CHECKPOINT_THRESHOLD_Z,
   WALL_H,
   type LevelEnemySpec,
   type MedkitSpawnSpec,
@@ -120,7 +121,6 @@ export interface LanternholdLevelData {
   navGrid: NavGrid;
   spawn: { x: number; z: number; yaw: number };
   checkpointSpawn: { x: number; z: number; yaw: number };
-  vaultThresholdZ: number;
   exitThresholdX: number;
   doors: {
     cisternEntry: DoorGate;
@@ -678,7 +678,7 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
   };
   addFloorStrip(-5.5, 7.6, 3.0, 0.22, 0x4fc3f7); // Blue Cistern entry guide
   addFloorStrip(5.5, 7.6, 3.0, 0.22, 0xffb703); // Amber Forge entry guide
-  addFloorStrip(0, -11.5, 3.6, 0.28, 0xc792ff); // Vault Checkpoint threshold line
+  addFloorStrip(0, VAULT_CHECKPOINT_THRESHOLD_Z, 3.6, 0.28, 0xc792ff); // Vault Checkpoint threshold line
 
   // === STORYBOOK PROPS: CISTERN WATER, FORGE EMBERS, CEILING BEAMS & COURTYARD TREES ===
   const basin = CISTERN_BASIN;
@@ -1237,7 +1237,6 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
     navGrid,
     spawn: { x: -11.6, z: 0, yaw: -Math.PI / 2 },
     checkpointSpawn: { x: 0, z: -10.5, yaw: 0 },
-    vaultThresholdZ: -11.5,
     exitThresholdX: -16.0,
     doors,
     seals,

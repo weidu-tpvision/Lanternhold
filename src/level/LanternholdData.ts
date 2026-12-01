@@ -16,6 +16,12 @@ export const LEVEL_COLORS = {
 
 export const CISTERN_BASIN = { x: -10, z: 20.25, width: 3.8, depth: 5.0, height: 0.9 } as const;
 
+export const VAULT_CHECKPOINT_THRESHOLD_Z = -11.5;
+
+export function isInVaultCheckpointArea(x: number, z: number): boolean {
+  return Math.abs(x) <= 2 && z >= -13 && z <= VAULT_CHECKPOINT_THRESHOLD_Z;
+}
+
 export interface WallBlock {
   x: number;
   z: number;

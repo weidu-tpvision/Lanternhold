@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { RunState } from '../../src/game/RunState';
+import { isInVaultCheckpointArea } from '../../src/level/LanternholdData';
+
+describe('Vault checkpoint area', () => {
+  it('only includes the section of the Vault entrance beyond the threshold', () => {
+    expect(isInVaultCheckpointArea(0, -11.5)).toBe(true);
+    expect(isInVaultCheckpointArea(-1.5, -12.06)).toBe(true);
+    expect(isInVaultCheckpointArea(0, -11.49)).toBe(false);
+    expect(isInVaultCheckpointArea(0, -19)).toBe(false);
+    expect(isInVaultCheckpointArea(13.75, -12.06)).toBe(false);
+  });
+});
 
 function createStandardRun(): RunState {
   return new RunState({

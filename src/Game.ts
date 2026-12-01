@@ -23,6 +23,7 @@ import {
 import { ClearTimeRecord, RunMetrics } from './game/RunRecap';
 import { RunState, type SealId } from './game/RunState';
 import { loadSettings, saveSettings, type UserSettings } from './game/Settings';
+import { isInVaultCheckpointArea } from './level/LanternholdData';
 import {
   buildLanternholdLevel,
   type LanternholdLevelData,
@@ -963,7 +964,7 @@ export class Game {
     }
 
     // Arm Vault entrance checkpoint once when crossing into the Vault
-    if (this.player.z <= this.level.vaultThresholdZ && this.runState.armVaultCheckpoint()) {
+    if (isInVaultCheckpointArea(this.player.x, this.player.z) && this.runState.armVaultCheckpoint()) {
       this.runMetrics.saveCheckpoint();
       this.sound.playCheckpoint();
       this.ui.setCheckpointAvailable(true);

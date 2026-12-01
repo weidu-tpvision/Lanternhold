@@ -6,9 +6,9 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
 import { buildLanternholdLevel } from './level/LanternholdLevel';
+import { getPathTracerResolution, parsePathTracerSettings, type RenderMode } from './vfx/PathTracerSettings';
 
 type ViewId = 'hub' | 'cistern';
-type RenderMode = 'pathtrace' | 'raster';
 
 interface CameraPreset {
   position: [number, number, number];
@@ -51,12 +51,7 @@ declare global {
 const params = new URLSearchParams(window.location.search);
 let currentView: ViewId = params.get('view') === 'cistern' ? 'cistern' : 'hub';
 let currentMode: RenderMode = params.get('mode') === 'raster' ? 'raster' : 'pathtrace';
-const requestedSamples = Number(params.get('samples'));
-const targetSamples = Number.isSafeInteger(requestedSamples) && requestedSamples > 0
-  ? requestedSamples
-  : 64;
-const renderScale = Math.min(1, Math.max(0.25, Number(params.get('scale') || 1)));
-const bounces = Math.max(1, Math.min(8, Number(params.get('bounces') || 4)));
+const { targetSamples, renderScale, bounces } = parsePathTracerSettings(params);
 
 const canvas = document.querySelector<HTMLCanvasElement>('#pt-canvas');
 const statsEl = document.querySelector<HTMLDivElement>('#pt-stats');
@@ -220,8 +215,7 @@ ready = true;
 startTime = performance.now();
 
 function publishStatus(elapsedMs: number): void {
-  const width = Math.round(window.innerWidth * renderScale);
-  const height = Math.round(window.innerHeight * renderScale);
+  const { width, height } = getPathTracerResolution(currentMode, canvas!.width, canvas!.height, renderScale);
   const samples = currentMode === 'pathtrace' ? Math.floor(pathTracer.samples) : 1;
   window.__pathtracerStatus = {
     ready,
