@@ -1028,10 +1028,10 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
     roughness: 0.8,
     flatShading: true,
   });
-  for (const [tx, tz] of [[-17.35, -2.02], [-18.25, 2.04]] as const) {
+  for (const [tx, tz] of [[-17.35, -1.62], [-18.25, 1.62]] as const) {
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.4, 6), trunkMat);
     trunk.position.set(tx, 0.7, tz);
-    const foliage = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.2, 6), leafMat);
+    const foliage = new THREE.Mesh(new THREE.ConeGeometry(0.72, 2.2, 6), leafMat);
     foliage.position.set(tx, 2.2, tz);
     group.add(trunk, foliage);
   }
