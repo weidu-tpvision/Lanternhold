@@ -8,7 +8,7 @@ Sprint through a stylized storybook fortress maze, defeat the monsters guarding 
 
 ### Visual Progress & Target Concept
 
-The Hub uses cool slate stone, staggered flagstones, and a warm pool of light beneath the central lantern. The live capture shows the Prowler raising its arms for a melee attack as a Lantern Rifle shot lands, with the purple Vault gate behind it.
+The Hub uses cool slate stone, staggered flagstones, and a warm pool of light beneath the central lantern. The live capture uses the default 4× world MSAA and shows the Prowler raising its arms as a Lantern Rifle shot lands, with the purple Vault gate behind it.
 
 | Live Hub Gameplay (Three.js) | AI Concept Reference |
 | :---: | :---: |
@@ -76,6 +76,8 @@ npm run benchmark:m1 # Compare 1920x1080 Hub and Vault rendering profiles
 ```
 
 The benchmark uses a local Chrome or Edge installation and writes screenshots and repeated frame-time results to `benchmark-results/milestone1-followup/`. To compare two profiles, run `npm run benchmark:m1 -- --trials=2 msaa msaa2` after building.
+
+At 1080p on an Intel Arc 140T, skipping the multisampled depth resolve saved **2.0 ms (16%)** of median GPU time in the Hub and **2.4 ms (21%)** in the Vault while retaining 4× world MSAA. The 95th-percentile browser frame interval stayed near 17 ms. [Rendering benchmark details](./docs/RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#211-里程碑-1-后续复测)
 
 For in-game comparisons, add `?msaa=2`, `?bloomScale=0.5`, or `?floorContactShadows=1` to the game URL. The contact-shadow option keeps enemy decals on the floor during animation.
 
