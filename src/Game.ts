@@ -21,7 +21,7 @@ import {
 } from './level/LanternholdLevel';
 import { rayVsCylinderY, raycastWorld } from './physics/raycast';
 import { HudAndMenus, type ScreenMode } from './ui/HudAndMenus';
-import { EffectsManager, MedkitPickup, OrbProjectile } from './vfx/Effects';
+import { EffectsManager, MedkitPickup, type OrbProjectile } from './vfx/Effects';
 
 const VICTORY_SHOT_SECONDS = 2.2;
 
@@ -136,6 +136,9 @@ export class Game {
     window.cancelAnimationFrame(this.rafId);
     this.eventsAbort.abort();
     this.pendingPlay = undefined;
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock();
+    }
     this.clearRunScene();
     this.effects.dispose();
     this.sound.dispose();
@@ -182,7 +185,7 @@ export class Game {
     this.enemyEncounterMap.clear();
 
     for (const orb of this.orbs) {
-      orb.dispose(this.scene);
+      orb.remove();
     }
     this.orbs = [];
 
@@ -834,9 +837,7 @@ export class Game {
           pendingDamage += dmg;
         },
         onSpawnOrb: (x, y, z, dx, dz) => {
-          const orb = new OrbProjectile(x, y, z, dx, dz);
-          this.orbs.push(orb);
-          this.scene.add(orb.mesh);
+          this.orbs.push(this.effects.spawnOrb(x, y, z, dx, dz));
         },
         onProwlerWindup: () => this.sound.playProwlerWindup(),
         onProwlerSwing: () => this.sound.playProwlerSwing(),
@@ -857,7 +858,7 @@ export class Game {
         this.effects.spawnImpactSparks(new THREE.Vector3(orb.x, orb.y, orb.z), 0xff70d9, 5);
       }
       if (!orb.alive) {
-        orb.dispose(this.scene);
+        orb.remove();
         this.orbs.splice(i, 1);
       }
     }

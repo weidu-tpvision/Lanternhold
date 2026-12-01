@@ -17,4 +17,22 @@ describe('2D A* NavGrid', () => {
       expect(insidePillar).toBe(false);
     }
   });
+
+  it('reuses search buffers after an unreachable goal and across overlapping routes', () => {
+    const bounds = { minX: -8, maxX: 8, minZ: -8, maxZ: 8 };
+    const walls = [
+      makeBoxFromCenter(4, 0, 1, 16, 'divider'),
+      makeBoxFromCenter(0, 0, 2, 2, 'pillar'),
+    ];
+    const grid = new NavGrid(bounds, walls);
+
+    expect(grid.findPath(0, 5, 6, 5)).toEqual([{ x: 6, z: 5 }]);
+    const outbound = grid.findPath(0, 5, 0, -5);
+    const inbound = grid.findPath(0, -5, 0, 5);
+    expect(outbound.length).toBeGreaterThan(1);
+    expect(inbound.length).toBeGreaterThan(1);
+    expect(outbound).toEqual(new NavGrid(bounds, walls).findPath(0, 5, 0, -5));
+    expect(inbound).toEqual(new NavGrid(bounds, walls).findPath(0, -5, 0, 5));
+    expect(grid.findPath(0, 5, 0, -5)).toEqual(outbound);
+  });
 });

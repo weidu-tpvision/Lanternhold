@@ -29,9 +29,24 @@ export class EffectsManager {
   private readonly boltHaloGeo = new THREE.CylinderGeometry(0.03, 0.056, 1, 6);
   private readonly spikeGeo = new THREE.OctahedronGeometry(0.082, 0).scale(0.42, 2.35, 0.42);
   private readonly impactCoreGeo = new THREE.OctahedronGeometry(0.105, 0);
+  private readonly orbGeo = new THREE.IcosahedronGeometry(SPITTER.orbRadius, 0);
+  private readonly orbMat = new THREE.MeshStandardMaterial({
+    color: 0xff70d9,
+    emissive: 0xd936b3,
+    emissiveIntensity: 1.6,
+    roughness: 0.2,
+    flatShading: true,
+  });
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+  }
+
+  public spawnOrb(x: number, y: number, z: number, dirX: number, dirZ: number): OrbProjectile {
+    const mesh = new THREE.Mesh(this.orbGeo, this.orbMat);
+    const orb = new OrbProjectile(mesh, x, y, z, dirX, dirZ);
+    this.scene.add(mesh);
+    return orb;
   }
 
   private addTracer(mesh: TracerBeam['mesh'], life: number, baseScaleY = 1): void {
@@ -197,26 +212,9 @@ export class EffectsManager {
     this.boltHaloGeo.dispose();
     this.spikeGeo.dispose();
     this.impactCoreGeo.dispose();
+    this.orbGeo.dispose();
+    this.orbMat.dispose();
   }
-}
-
-let sharedOrbGeo: THREE.IcosahedronGeometry | null = null;
-let sharedOrbMat: THREE.MeshStandardMaterial | null = null;
-
-function getSharedOrbAssets(): { geo: THREE.IcosahedronGeometry; mat: THREE.MeshStandardMaterial } {
-  if (!sharedOrbGeo) {
-    sharedOrbGeo = new THREE.IcosahedronGeometry(SPITTER.orbRadius, 0);
-  }
-  if (!sharedOrbMat) {
-    sharedOrbMat = new THREE.MeshStandardMaterial({
-      color: 0xff70d9,
-      emissive: 0xd936b3,
-      emissiveIntensity: 1.6,
-      roughness: 0.2,
-      flatShading: true,
-    });
-  }
-  return { geo: sharedOrbGeo, mat: sharedOrbMat };
 }
 
 export class OrbProjectile {
@@ -227,17 +225,20 @@ export class OrbProjectile {
   public readonly vz: number;
   public alive = true;
   private life: number = SPITTER.orbLifetimeSeconds;
-  public readonly mesh: THREE.Mesh;
-
-  constructor(x: number, y: number, z: number, dirX: number, dirZ: number) {
+  constructor(
+    public readonly mesh: THREE.Mesh<THREE.IcosahedronGeometry, THREE.MeshStandardMaterial>,
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number,
+  ) {
     this.x = x;
     this.y = y;
     this.z = z;
     this.vx = dirX * SPITTER.orbSpeed;
     this.vz = dirZ * SPITTER.orbSpeed;
 
-    const { geo, mat } = getSharedOrbAssets();
-    this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.position.set(x, y, z);
   }
 
@@ -305,8 +306,8 @@ export class OrbProjectile {
     return null;
   }
 
-  public dispose(scene: THREE.Scene): void {
-    scene.remove(this.mesh);
+  public remove(): void {
+    this.mesh.removeFromParent();
   }
 }
 

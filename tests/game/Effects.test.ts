@@ -1,0 +1,29 @@
+import { Scene } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { EffectsManager } from '../../src/vfx/Effects';
+
+describe('Projectile effects', () => {
+  it('shares orb assets across spawns and releases them on game teardown', () => {
+    const scene = new Scene();
+    const effects = new EffectsManager(scene);
+    const first = effects.spawnOrb(0, 1, 0, 0, 1);
+    const second = effects.spawnOrb(1, 1, 0, 0, 1);
+    const onGeometryDispose = vi.fn();
+    const onMaterialDispose = vi.fn();
+    first.mesh.geometry.addEventListener('dispose', onGeometryDispose);
+    first.mesh.material.addEventListener('dispose', onMaterialDispose);
+
+    expect(second.mesh.geometry).toBe(first.mesh.geometry);
+    expect(second.mesh.material).toBe(first.mesh.material);
+    first.remove();
+    expect(scene.children).toEqual([second.mesh]);
+    expect(onGeometryDispose).not.toHaveBeenCalled();
+    expect(onMaterialDispose).not.toHaveBeenCalled();
+
+    second.remove();
+    effects.dispose();
+    expect(scene.children).toHaveLength(0);
+    expect(onGeometryDispose).toHaveBeenCalledOnce();
+    expect(onMaterialDispose).toHaveBeenCalledOnce();
+  });
+});
