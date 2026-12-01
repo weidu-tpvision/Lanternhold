@@ -24,11 +24,11 @@ export class EffectsManager {
   private readonly scene: THREE.Scene;
   private readonly tracers: TracerBeam[] = [];
   private readonly sparks: SparkParticle[] = [];
-  private readonly sparkGeo = new THREE.OctahedronGeometry(0.06, 0);
-  private readonly boltCoreGeo = new THREE.CylinderGeometry(0.013, 0.028, 1, 6);
-  private readonly boltHaloGeo = new THREE.CylinderGeometry(0.032, 0.06, 1, 6);
-  private readonly spikeGeo = new THREE.OctahedronGeometry(0.11, 0).scale(0.55, 3.4, 0.55);
-  private readonly impactCoreGeo = new THREE.OctahedronGeometry(0.16, 0);
+  private readonly sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
+  private readonly boltCoreGeo = new THREE.CylinderGeometry(0.012, 0.026, 1, 6);
+  private readonly boltHaloGeo = new THREE.CylinderGeometry(0.03, 0.056, 1, 6);
+  private readonly spikeGeo = new THREE.OctahedronGeometry(0.082, 0).scale(0.42, 2.35, 0.42);
+  private readonly impactCoreGeo = new THREE.OctahedronGeometry(0.105, 0);
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -56,11 +56,11 @@ export class EffectsManager {
       dir.normalize(),
     );
 
-    // Tapered bright white-gold energy beam (wider at muzzle, focused toward impact like demo.jpg)
+    // Tapered bright golden-amber energy beam (wider at muzzle, focused toward impact like demo.jpg)
     const coreMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xffdc7c).multiplyScalar(1.6),
+      color: new THREE.Color(0xffd044).multiplyScalar(1.45),
       transparent: true,
-      opacity: 1.0,
+      opacity: 0.96,
     });
     const coreMesh = new THREE.Mesh(this.boltCoreGeo, coreMat);
     coreMesh.position.copy(mid);
@@ -70,9 +70,9 @@ export class EffectsManager {
 
     // Warm golden outer glow cone
     const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xffb833,
+      color: 0xff9a1a,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.42,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -84,7 +84,7 @@ export class EffectsManager {
   }
 
   public spawnImpactSparks(point: THREE.Vector3, color: number, count = 8): void {
-    // Multi-spiked 3D golden-white starburst flash at impact center (matches demo.jpg)
+    // Multi-spiked 3D golden-amber starburst flash at impact center (matches demo.jpg)
     const spikeDirs: [number, number, number][] = [
       [0, 0, 0],
       [0, 0, Math.PI / 2],
@@ -96,7 +96,7 @@ export class EffectsManager {
       const spikeMat = new THREE.MeshBasicMaterial({
         color: new THREE.Color(color).multiplyScalar(1.35),
         transparent: true,
-        opacity: 0.96,
+        opacity: 0.9,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -108,9 +108,9 @@ export class EffectsManager {
 
     // Bright glowing central impact core
     const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      color: 0xfff0a0,
       transparent: true,
-      opacity: 0.98,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });

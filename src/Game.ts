@@ -703,7 +703,7 @@ export class Game {
         return;
       }
       const armored = hitEnemy instanceof VaultGuardian && !weakPointHit;
-      const color = weakPointHit ? 0x79f5ff : armored ? 0xc3b7dc : 0xffe082;
+      const color = weakPointHit ? 0x79f5ff : armored ? 0xc3b7dc : 0xffcc33;
       this.effects.spawnImpactSparks(impactPoint, color, weakPointHit ? 12 : 8);
       this.ui.triggerHitConfirm();
       if (weakPointHit) {

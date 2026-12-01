@@ -14,6 +14,26 @@ function getEnemyContactShadowTex(): THREE.CanvasTexture {
   return sharedContactShadowTex;
 }
 
+function chamferedBox(width: number, height: number, depth: number, bevel = 0.045): THREE.BufferGeometry {
+  const hw = Math.max(0.01, width * 0.5 - bevel);
+  const hh = Math.max(0.01, height * 0.5 - bevel);
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw, -hh);
+  shape.lineTo(hw, -hh);
+  shape.lineTo(hw, hh);
+  shape.lineTo(-hw, hh);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.02, depth - bevel * 2),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 1,
+  });
+  geo.center();
+  return geo;
+}
+
 export type EnemyState = 'patrol' | 'chase' | 'windup' | 'recovery' | 'defeated';
 
 export interface EnemyZoneBounds {
@@ -228,8 +248,8 @@ export abstract class Enemy {
 
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer = Math.max(0, this.hitFlashTimer - ctx.dt);
-      this.bodyMat.emissive.setHex(this.hitFlashTimer > 0 ? 0xe0b3ae : 0x000000);
-      this.bodyMat.emissiveIntensity = 0.27 * (this.hitFlashTimer / 0.12);
+      this.bodyMat.emissive.setHex(this.hitFlashTimer > 0 ? 0x8e5cb0 : 0x000000);
+      this.bodyMat.emissiveIntensity = 0.18 * (this.hitFlashTimer / 0.12);
     }
 
     this.stepBehavior(ctx);
@@ -338,7 +358,7 @@ export class Prowler extends Enemy {
       collisionRadius: PROWLER.collisionRadius * scale,
       hurtboxRadius: PROWLER.hurtboxRadius * scale,
       hurtboxHeight: PROWLER.hurtboxHeight * scale,
-      bodyColor: 0x5c4678,
+      bodyColor: 0x503a6e,
       accentColor: 0xffd147,
       accentEmissive: 0xffa61a,
       baseScale: scale,
@@ -353,9 +373,9 @@ export class Prowler extends Enemy {
 
   private buildMesh(): THREE.Group {
     const armorMat = new THREE.MeshStandardMaterial({
-      color: 0x43315c,
-      roughness: 0.65,
-      metalness: 0.14,
+      color: 0x3b2956,
+      roughness: 0.62,
+      metalness: 0.16,
       flatShading: true,
     });
     const hornBaseMat = new THREE.MeshStandardMaterial({
@@ -386,25 +406,25 @@ export class Prowler extends Enemy {
       return mesh;
     };
 
-    // Sturdy wide-set blocky legs & boots (matches demo.jpg stance)
-    const legGeo = new THREE.BoxGeometry(0.32, 0.38, 0.38);
+    // Sturdy wide-set chamfered legs & boots (matches demo.jpg stance)
+    const legGeo = chamferedBox(0.32, 0.38, 0.38, 0.035);
     const legL = addPart(new THREE.Mesh(legGeo, armorMat));
     legL.position.set(-0.3, 0.19, 0);
     const legR = addPart(new THREE.Mesh(legGeo, armorMat));
     legR.position.set(0.3, 0.19, 0);
 
-    // Broad chunky storybook beast torso + belt plate + upper chest bevel
-    const torso = addPart(new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.84, 0.72), this.bodyMat));
+    // Broad chunky storybook beast torso + belt plate with beveled edges
+    const torso = addPart(new THREE.Mesh(chamferedBox(1.04, 0.84, 0.72, 0.06), this.bodyMat));
     torso.position.y = 0.8;
 
-    const belt = addPart(new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.16, 0.76), armorMat));
+    const belt = addPart(new THREE.Mesh(chamferedBox(1.08, 0.16, 0.76, 0.025), armorMat));
     belt.position.y = 0.46;
 
-    // Snug low-set blocky head nestled between broad shoulders (matches demo.jpg)
-    const head = addPart(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.52, 0.64), this.bodyMat));
+    // Snug low-set chamfered head nestled between broad shoulders (matches demo.jpg)
+    const head = addPart(new THREE.Mesh(chamferedBox(0.76, 0.52, 0.64, 0.05), this.bodyMat));
     head.position.set(0, 1.42, 0.1);
 
-    const brow = addPart(new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 0.68), armorMat));
+    const brow = addPart(new THREE.Mesh(chamferedBox(0.8, 0.12, 0.68, 0.025), armorMat));
     brow.position.set(0, 1.64, 0.12);
 
     // 3-segment outward-curving bull-style golden horns (matches demo.jpg)
@@ -454,12 +474,12 @@ export class Prowler extends Enemy {
     eyeR.rotation.z = 0.14;
     this.visualRoot.add(eyeL, eyeR);
 
-    // Chunky V-angled arms with distinct shoulders, forearms & broad blocky fists
+    // Chunky V-angled arms with chamfered shoulders, forearms & broad blocky fists
     const arms = new THREE.Group();
     arms.position.set(0, 1.16, 0.06);
-    const shoulderGeo = new THREE.BoxGeometry(0.34, 0.32, 0.34);
-    const forearmGeo = new THREE.BoxGeometry(0.3, 0.48, 0.32);
-    const fistGeo = new THREE.BoxGeometry(0.34, 0.24, 0.34);
+    const shoulderGeo = chamferedBox(0.34, 0.32, 0.34, 0.035);
+    const forearmGeo = chamferedBox(0.3, 0.48, 0.32, 0.035);
+    const fistGeo = chamferedBox(0.34, 0.24, 0.34, 0.035);
 
     for (const side of [-1, 1] as const) {
       const armPivot = new THREE.Group();

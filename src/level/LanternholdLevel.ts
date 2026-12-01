@@ -581,37 +581,37 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   }
 
   // === VAULT GATE SEAL SOCKETS (framed stone medallions visible from Hub) ===
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.82, 1.05), getMat(DARK_STONE));
-  lintel.position.set(0, 4.15, -8.5);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.86, 1.08), getMat(DARK_STONE));
+  lintel.position.set(0, 4.12, -8.5);
   group.add(lintel);
 
   const medallionMat = getMat(PILLAR_STONE);
-  const medallionGeo = new THREE.CylinderGeometry(0.52, 0.63, 0.32, 6).rotateX(Math.PI / 2);
+  const medallionGeo = new THREE.CylinderGeometry(0.58, 0.70, 0.34, 6).rotateX(Math.PI / 2);
   const blueMedallion = new THREE.Mesh(medallionGeo, medallionMat);
-  blueMedallion.position.set(-1.35, 4.12, -7.95);
+  blueMedallion.position.set(-1.62, 4.06, -7.94);
   const amberMedallion = new THREE.Mesh(medallionGeo, medallionMat);
-  amberMedallion.position.set(1.35, 4.12, -7.95);
+  amberMedallion.position.set(1.62, 4.06, -7.94);
   group.add(blueMedallion, amberMedallion);
 
   const blueSocketMat = new THREE.MeshStandardMaterial({
     color: 0x4cc9f0,
     emissive: 0x1d8cf0,
-    emissiveIntensity: 0.65,
+    emissiveIntensity: 0.85,
     flatShading: true,
   });
-  const blueSocket = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), blueSocketMat);
-  blueSocket.position.set(-1.35, 4.12, -7.75);
+  const blueSocket = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), blueSocketMat);
+  blueSocket.position.set(-1.62, 4.06, -7.72);
   group.add(blueSocket);
 
   const amberSocketMat = new THREE.MeshStandardMaterial({
     color: 0xffb703,
     emissive: 0xe67e00,
-    emissiveIntensity: 0.65,
+    emissiveIntensity: 0.85,
     flatShading: true,
   });
-  const amberSocket = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.48, 0.48), amberSocketMat);
+  const amberSocket = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.50, 0.50), amberSocketMat);
   amberSocket.rotation.z = Math.PI / 4;
-  amberSocket.position.set(1.35, 4.12, -7.75);
+  amberSocket.position.set(1.62, 4.06, -7.72);
   group.add(amberSocket);
 
   // Wing signage crystals above Cistern & Forge entries in Hub

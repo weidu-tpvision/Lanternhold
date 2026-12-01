@@ -5,9 +5,9 @@ import { WeaponHeat, type WeaponStepResult } from '../game/WeaponHeat';
 import { moveWithSlide, type BoxCollider2D, type CircleCollider2D } from '../physics/collision';
 import { raycastWorld, type Vec3 } from '../physics/raycast';
 
-const COOL_CRYSTAL_COLOR = new THREE.Color(0xffba49);
+const COOL_CRYSTAL_COLOR = new THREE.Color(0xffb838);
 const HOT_CRYSTAL_COLOR = new THREE.Color(0xff4c24);
-const COOL_CRYSTAL_EMISSIVE = new THREE.Color(0xf1a527);
+const COOL_CRYSTAL_EMISSIVE = new THREE.Color(0xf59b14);
 const HOT_CRYSTAL_EMISSIVE = new THREE.Color(0xff2a00);
 const RIFLE_REST = new THREE.Vector3(0.34, -0.285, -0.55);
 
@@ -90,9 +90,9 @@ export class Player {
     this.crystalMat = new THREE.MeshStandardMaterial({
       color: COOL_CRYSTAL_COLOR,
       emissive: COOL_CRYSTAL_EMISSIVE,
-      emissiveIntensity: 0.22,
-      roughness: 0.22,
-      metalness: 0.14,
+      emissiveIntensity: 0.42,
+      roughness: 0.16,
+      metalness: 0.12,
       flatShading: true,
     });
     this.muzzleAnchor = new THREE.Object3D();
@@ -132,9 +132,9 @@ export class Player {
       flatShading: true,
     });
     const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xe3ad48,
-      roughness: 0.32,
-      metalness: 0.28,
+      color: 0xe8b246,
+      roughness: 0.28,
+      metalness: 0.44,
       flatShading: true,
     });
     const woodMat = new THREE.MeshStandardMaterial({
@@ -440,7 +440,7 @@ export class Player {
     const r = this.weapon.heatRatio;
     this.crystalMat.color.copy(COOL_CRYSTAL_COLOR).lerp(HOT_CRYSTAL_COLOR, r);
     this.crystalMat.emissive.copy(COOL_CRYSTAL_EMISSIVE).lerp(HOT_CRYSTAL_EMISSIVE, r);
-    this.crystalMat.emissiveIntensity = 0.22 + r * 1.35;
+    this.crystalMat.emissiveIntensity = 0.42 + r * 1.35;
   }
 
   private syncCameraTransform(motionEffects: boolean, cameraShake: boolean): void {
