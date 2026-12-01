@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -7,6 +8,10 @@ export default defineConfig({
     outDir: 'dist',
     sourcemap: true,
     rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, 'index.html'),
+        pathtracer: path.resolve(import.meta.dirname, 'pathtracer.html'),
+      },
       output: {
         manualChunks: {
           three: ['three'],

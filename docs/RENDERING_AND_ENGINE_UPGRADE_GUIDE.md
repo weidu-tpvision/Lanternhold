@@ -10,8 +10,9 @@
 flowchart LR
     S0["原基线\nThree.js + WebGL 2"] --> S1["里程碑 1（已完成）\n默认 4× MSAA + 点光源阴影按需更新\n（GTAO 暂缓）"]
     S1 --> S1B["里程碑 2（已完成）\n程序化体积光束（God Rays）\nGLSL 丁达尔光柱 + 视线柔和衰减"]
-    S1B -.-> S2["WebGPU 原型\n验证渲染管线与性能收益"]
-    S0 -.-> S3["路径追踪实验\n固定相机截图"]
+    S1B --> S1C["里程碑 3（已完成）\n蓄水池平面水面倒影（Reflector）\n+ 渲染位姿插值（高刷屏平滑）"]
+    S1C -.-> S2["WebGPU 原型\n验证渲染管线与性能收益"]
+    S0 --> S3["路径追踪实验（已完成）\n固定机位 Hub / Cistern 对比\nthree-gpu-pathtracer 0.0.23"]
     S0 -.-> S4["原生移植决策\n基于游戏需求评估 Godot 4"]
 ```
 
@@ -68,7 +69,14 @@ Intel Arc 140T（16 GB）、无头 Edge、1920 × 1080、1× 渲染比例。两�
 
 Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗时变化。仅凭这两轮测试无法精确量化光柱的独立开销。
 
-### 2.3 后续画质实验
+### 2.3 里程碑 3（已完成：蓄水池平面水面倒影与高刷屏位姿插值）
+
+1. **蓄水池局部平面反射（`Reflector`）**：在 [src/level/LanternholdLevel.ts](../src/level/LanternholdLevel.ts) 的蓄水池水潭下方加入 `512×512` `Reflector` 平面反射层，上方叠加半透明青色水面与动态涟漪环，可清晰倒映蓄水池石墙、发光蓝色封印水晶与头顶体积光束。
+   - **零全局开销设计**：`updateWaterReflections(playerX, playerZ)` 仅在玩家进入或接近蓄水池侧翼（`z > 6.5 && x < 3.0`）时启用反射 Pass，大厅、熔炉与金库场景保持零额外渲染开销；`Game.disposeObject3D()` 显式调用 `reflector.dispose()` 释放内部 `WebGLRenderTarget`。
+   - 支持通过 `?reflections=0|1`（默认开启）进行 A/B 切换。
+2. **高刷屏渲染位姿插值（`alpha = accumulator / fixedStepSeconds`）**：在 [src/Game.ts](../src/Game.ts)、[src/entities/Player.ts](../src/entities/Player.ts)、[src/entities/Enemy.ts](../src/entities/Enemy.ts) 与 [src/vfx/Effects.ts](../src/vfx/Effects.ts) 中实现上一物理步到当前物理步的线性插值（含敌人最短弧偏航插值，玩家鼠标转向保持零延迟实时响应），消除 120Hz/144Hz 屏幕上的 60Hz 微抖动。
+
+### 2.4 后续画质实验
 
 | 升级项 | 解决什么痛点 | 核心原理 | 在本项目中的落地方式 |
 | :--- | :--- | :--- | :--- |
@@ -106,7 +114,8 @@ Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗
 
 **光栅化**是“把三角形拍扁到屏幕再近似算光影”，而**光线追踪（Ray Tracing） / 路径追踪（Path Tracing）**是从相机反向发射光线，模拟真实物理的**多次弹射、反射、折射、软阴影与全局光照（Global Illumination）**。
 
-- **先做固定机位实验**：在独立演示中冻结场景，选一个大厅或蓄水池机位，用 `three-gpu-pathtracer` 对比同机位的光栅化截图，记录分辨率、采样数和收敛时间。项目的锁文件固定在 Three.js r174，上游当前版本要求更新的 Three.js。先确认原型的版本组合和实例化几何、材质、灯光的呈现。 [上游发布说明](https://github.com/gkjohnson/three-gpu-pathtracer/releases)
+- **已完成固定机位实验（`S3`）**：新增独立页面 [pathtracer.html](../pathtracer.html) / [src/pathtracer.ts](../src/pathtracer.ts) 与自动对比脚本 [scripts/capture-pathtracer.mjs](../scripts/capture-pathtracer.mjs)（`npm run capture:pathtracer`），验证版本组合为 **`three@0.174.0` + `three-gpu-pathtracer@0.0.23` + `three-mesh-bvh@0.8.0`**，可在同一固定 Hub / Cistern 机位一键切换 **WebGL 2 光栅化** 与 **4 弹射路径追踪（MIS）**。
+  - **Intel Arc 140T（16 GB）、无头 Edge、1280 × 720、48 采样实测收敛耗时**：**Hub 44.2 s**、**Cistern 35.2 s**。路径追踪准确呈现了灯笼青铜骨架的真实几何投影、蓄水池石池阴影与蓝色封印的物理镜面倒影，同时也直观验证了无降噪器时 48 spp 仍有明显蒙特卡洛噪点。
 - **实时玩法评估**：相机移动或场景更新会重置渐进采样。只有在移动中验证清晰度、延时和战斗帧时间后，才考虑把路径追踪纳入实时玩法。 [路径追踪 API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)
 - **为什么浏览器还不能直接调用硬件 RT Core？**
   - 目前浏览器标准（WebGL / WebGPU v1）尚未开放底层硬件光线追踪 API（DXR / Vulkan RT），所以 Web 端路径追踪是用 Compute/Fragment Shader 在通用着色器核心上“软跑” BVH 求交；要彻底释放 RTX 3070 的专用光追硬件，就需要进入原生桌面引擎。

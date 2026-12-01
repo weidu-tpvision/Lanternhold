@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lanternhold — Fixed-Camera Path Tracing Experiment (S3)</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { width: 100%; height: 100%; overflow: hidden; background: #141824; font-family: system-ui, -apple-system, sans-serif; color: #eef2ff; }
+      #pt-canvas { display: block; width: 100%; height: 100%; }
+      #pt-hud {
+        position: fixed; top: 14px; left: 14px; z-index: 10;
+        background: rgba(18, 22, 34, 0.84); border: 1px solid rgba(255, 210, 122, 0.28);
+        border-radius: 10px; padding: 12px 14px; backdrop-filter: blur(8px);
+        font-size: 13px; line-height: 1.5; min-width: 260px;
+      }
+      #pt-hud h1 { font-size: 14px; font-weight: 600; color: #ffd27a; margin-bottom: 6px; }
+      #pt-stats { font-variant-numeric: tabular-nums; color: #cbd5e1; margin-bottom: 10px; }
+      .pt-row { display: flex; gap: 6px; margin-top: 6px; }
+      .pt-btn {
+        flex: 1; padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(30, 41, 59, 0.85); color: #e2e8f0; cursor: pointer; font-size: 12px;
+      }
+      .pt-btn.active { background: #d99b26; border-color: #ffd27a; color: #111827; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <canvas id="pt-canvas"></canvas>
+    <div id="pt-hud">
+      <h1>Lanternhold — Path Tracing (S3)</h1>
+      <div id="pt-stats">Initializing BVH…</div>
+      <div class="pt-row">
+        <button class="pt-btn" id="btn-hub">Hub</button>
+        <button class="pt-btn" id="btn-cistern">Cistern</button>
+      </div>
+      <div class="pt-row">
+        <button class="pt-btn" id="btn-pathtrace">Path Traced</button>
+        <button class="pt-btn" id="btn-raster">WebGL 2 Raster</button>
+      </div>
+    </div>
+    <script type="module" src="/src/pathtracer.ts"></script>
+  </body>
+</html>

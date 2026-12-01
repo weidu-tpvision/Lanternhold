@@ -5,6 +5,7 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { SoundEngine } from './audio/SoundEngine';
 import { INTERACT, MEDKIT, RIFLE, SIMULATION, SPITTER, VAULT_GUARDIAN } from './config/balance';
 import { Prowler, Spitter, VaultGuardian, type Enemy } from './entities/Enemy';
@@ -294,7 +295,11 @@ export class Game {
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     root.traverse((obj) => {
-      if (obj instanceof THREE.InstancedMesh || obj instanceof THREE.Light) {
+      if (
+        obj instanceof THREE.InstancedMesh ||
+        obj instanceof THREE.Light ||
+        obj instanceof Reflector
+      ) {
         obj.dispose();
       }
       if (!(obj instanceof THREE.Mesh)) return;
@@ -368,6 +373,7 @@ export class Game {
     this.level = buildLanternholdLevel({
       fakeAO: this.renderProfile.fakeAO,
       volumetricLights: this.renderProfile.volumetricLights,
+      waterReflections: this.renderProfile.waterReflections,
     });
     this.scene.add(this.level.group);
 
@@ -417,6 +423,7 @@ export class Game {
     this.level = buildLanternholdLevel({
       fakeAO: this.renderProfile.fakeAO,
       volumetricLights: this.renderProfile.volumetricLights,
+      waterReflections: this.renderProfile.waterReflections,
     });
     this.scene.add(this.level.group);
 
@@ -1147,6 +1154,19 @@ export class Game {
         maraZ: maraPos.z,
         exitOpen: this.runState.exitOpen,
       });
+
+      const renderAlpha = Math.max(0, Math.min(1, this.accumulator / SIMULATION.fixedStepSeconds));
+      this.player.applyRenderInterpolation(
+        renderAlpha,
+        this.settings.motionEffects,
+        this.settings.cameraShake,
+      );
+      for (const enemy of this.enemies) {
+        enemy.applyRenderInterpolation(renderAlpha);
+      }
+      for (const orb of this.orbs) {
+        orb.applyRenderInterpolation(renderAlpha);
+      }
     } else {
       this.accumulator = 0;
       this.ui.stepEffects(clampedDt);
@@ -1159,6 +1179,7 @@ export class Game {
       }
     }
 
+    this.level.updateWaterReflections(this.player.x, this.player.z);
     this.updateShadowCasting();
     const { hub, vault } = this.level.shadowLights;
     const refreshHub = measuring && hub.shadow.needsUpdate;

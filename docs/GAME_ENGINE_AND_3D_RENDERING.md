@@ -97,7 +97,7 @@ export const SIMULATION = {
 3. **更新 HUD 与 2D 小地图**：将当前状态同步给 DOM HUD 和小地图 Canvas。
 4. **执行 3D 渲染**：无论本帧跑了 0 次、1 次还是 2 次物理步进，每帧只向 GPU 提交一次渲染。
 
-> **进阶注记（高刷屏平滑度）**：当前 `Game.loop()` 只做了固定步长累加，尚未对渲染位姿做状态插值（`alpha = accumulator / fixedStepSeconds`）。这意味着逻辑与物理在任意刷新率下都是确定性的，但在 120Hz/144Hz 显示器上，偶尔会出现 0 次模拟步进的渲染帧，从而带来轻微的 60Hz 移动/视角微抖动。若后续要彻底消除高刷屏微抖动，只需保存上一物理帧的位姿并在渲染前按 `alpha` 线性插值。
+> **高刷屏平滑度（已落地状态插值）**：在 `while` 固定步长模拟结束后，`Game.loop()` 计算 `alpha = accumulator / fixedStepSeconds`，并在渲染前对玩家相机/武器晃动（保持鼠标视角 `yaw`/`pitch` 零延迟实时生效）、敌人位姿与最短弧朝向以及能量球弹丸执行线性插值（`applyRenderInterpolation(alpha)`），彻底消除 120Hz/144Hz 显示器上的 60Hz 微抖动，同时保持 60Hz 物理与射线判定的完全确定性。
 
 ---
 

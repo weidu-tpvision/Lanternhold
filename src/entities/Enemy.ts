@@ -108,6 +108,9 @@ export abstract class Enemy {
   protected lastKnownPlayerPos: Vec2XZ | null = null;
   protected investigateTimer = 0;
   protected animTime = Math.random() * Math.PI * 2;
+  private prevX: number;
+  private prevZ: number;
+  private prevYaw = 0;
   private defeatEmitted = false;
   private readonly contactShadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
@@ -132,6 +135,8 @@ export abstract class Enemy {
     this.kind = params.kind;
     this.x = params.x;
     this.z = params.z;
+    this.prevX = params.x;
+    this.prevZ = params.z;
     this.health = params.maxHealth;
     this.maxHealth = params.maxHealth;
     this.stars = params.stars;
@@ -255,6 +260,9 @@ export abstract class Enemy {
       return;
     }
 
+    this.prevX = this.x;
+    this.prevZ = this.z;
+    this.prevYaw = this.yaw;
     this.animTime += ctx.dt;
 
     if (this.hitFlashTimer > 0) {
@@ -267,6 +275,20 @@ export abstract class Enemy {
 
     this.group.position.set(this.x, 0, this.z);
     this.group.rotation.y = this.yaw;
+  }
+
+  public applyRenderInterpolation(alpha: number): void {
+    if (this.removed) return;
+    const t = Math.max(0, Math.min(1, alpha));
+    let dyaw = this.yaw - this.prevYaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    this.group.position.set(
+      this.prevX + (this.x - this.prevX) * t,
+      0,
+      this.prevZ + (this.z - this.prevZ) * t,
+    );
+    this.group.rotation.y = this.prevYaw + dyaw * t;
   }
 
   protected abstract stepBehavior(ctx: EnemyStepContext): void;

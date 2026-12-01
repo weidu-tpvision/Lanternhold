@@ -221,6 +221,8 @@ export class OrbProjectile {
   public x: number;
   public y: number;
   public z: number;
+  private prevX: number;
+  private prevZ: number;
   public readonly vx: number;
   public readonly vz: number;
   public alive = true;
@@ -236,6 +238,8 @@ export class OrbProjectile {
     this.x = x;
     this.y = y;
     this.z = z;
+    this.prevX = x;
+    this.prevZ = z;
     this.vx = dirX * SPITTER.orbSpeed;
     this.vz = dirZ * SPITTER.orbSpeed;
 
@@ -254,6 +258,8 @@ export class OrbProjectile {
   ): 'player' | 'wall' | 'expired' | null {
     if (!this.alive) return null;
 
+    this.prevX = this.x;
+    this.prevZ = this.z;
     this.life -= dt;
     if (this.life <= 0) {
       this.alive = false;
@@ -308,6 +314,16 @@ export class OrbProjectile {
 
   public remove(): void {
     this.mesh.removeFromParent();
+  }
+
+  public applyRenderInterpolation(alpha: number): void {
+    if (!this.alive) return;
+    const t = Math.max(0, Math.min(1, alpha));
+    this.mesh.position.set(
+      this.prevX + (this.x - this.prevX) * t,
+      this.y,
+      this.prevZ + (this.z - this.prevZ) * t,
+    );
   }
 }
 

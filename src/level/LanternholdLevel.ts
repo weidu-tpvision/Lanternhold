@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import {
   DoorGate,
   MaraCellAndGuide,
@@ -138,6 +139,7 @@ export interface LanternholdLevelData {
     vault: THREE.PointLight;
   };
   stepAtmosphere: (dt: number) => void;
+  updateWaterReflections: (playerX: number, playerZ: number) => void;
 }
 
 export interface LanternholdLevelOptions {
@@ -145,11 +147,14 @@ export interface LanternholdLevelOptions {
   fakeAO?: boolean;
   /** Whether to place volumetric light shafts under focal lights (default true). */
   volumetricLights?: boolean;
+  /** Whether to enable real-time planar reflections on the Cistern water basin (default true). */
+  waterReflections?: boolean;
 }
 
 export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): LanternholdLevelData {
   const enableFakeAO = options.fakeAO ?? true;
   const enableVolumetricLights = options.volumetricLights ?? true;
+  const enableWaterReflections = options.waterReflections ?? true;
   const group = new THREE.Group();
   const colliders: BoxCollider2D[] = [];
 
@@ -693,19 +698,51 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
   }
 
   // Water sits just above the basin mesh and inside the stone rim.
+  const waterWidth = basin.width - 2 * rimWidth - rimInset;
+  const waterDepth = basin.depth - 2 * rimWidth - rimInset;
+  const cisternWaterMat = new THREE.MeshStandardMaterial({
+    color: 0x3591af,
+    emissive: 0x1a759f,
+    emissiveIntensity: 0.55,
+    roughness: 0.28,
+    transparent: false,
+    opacity: 1,
+  });
   const cisternWater = new THREE.Mesh(
-    new THREE.PlaneGeometry(basin.width - 2 * rimWidth - rimInset, basin.depth - 2 * rimWidth - rimInset),
-    new THREE.MeshStandardMaterial({
-      color: 0x3591af,
-      emissive: 0x1a759f,
-      emissiveIntensity: 0.55,
-      roughness: 0.34,
-    }),
+    new THREE.PlaneGeometry(waterWidth, waterDepth),
+    cisternWaterMat,
   );
   cisternWater.rotation.x = -Math.PI / 2;
-  cisternWater.position.set(basin.x, basin.height + 0.004, basin.z);
+  cisternWater.position.set(basin.x, basin.height + 0.007, basin.z);
   cisternWater.receiveShadow = true;
   group.add(cisternWater);
+
+  let cisternReflector: Reflector | null = null;
+  if (enableWaterReflections) {
+    cisternReflector = new Reflector(new THREE.PlaneGeometry(waterWidth, waterDepth), {
+      clipBias: 0.003,
+      textureWidth: 512,
+      textureHeight: 512,
+      color: 0x7cb8cc,
+    });
+    cisternReflector.rotation.x = -Math.PI / 2;
+    cisternReflector.position.set(basin.x, basin.height + 0.004, basin.z);
+    cisternReflector.visible = false;
+    group.add(cisternReflector);
+  }
+
+  const updateWaterReflections = (playerX: number, playerZ: number) => {
+    if (!cisternReflector) return;
+    // Only run the planar reflection pass when the player is in or entering the Cistern wing.
+    const inCisternView = playerZ > 6.5 && playerX < 3.0;
+    if (cisternReflector.visible !== inCisternView) {
+      cisternReflector.visible = inCisternView;
+      cisternWaterMat.transparent = inCisternView;
+      cisternWaterMat.depthWrite = !inCisternView;
+      cisternWaterMat.opacity = inCisternView ? 0.36 : 1.0;
+      cisternWaterMat.needsUpdate = true;
+    }
+  };
 
   const rippleGeo = new THREE.RingGeometry(0.94, 1.0, 32).rotateX(-Math.PI / 2);
   const cisternRipples = [-0.95, 0.45, 0.95].map((zOffset) => {
@@ -1213,5 +1250,6 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
       vault: vaultShadowLight,
     },
     stepAtmosphere,
+    updateWaterReflections,
   };
 }

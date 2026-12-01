@@ -58,7 +58,10 @@ export class Player {
   private readonly tmpForward = new THREE.Vector3();
   private readonly tmpMuzzle = new THREE.Vector3();
 
+  private prevX: number;
+  private prevZ: number;
   private bobTimer = 0;
+  private prevBobTimer = 0;
   private recoilOffset = 0;
   private muzzleFlashTimer = 0;
   private wallTuckOffset = 0;
@@ -69,6 +72,8 @@ export class Player {
   constructor(aspect: number, fov: number, spawnX = 0, spawnZ = 5, spawnYaw = 0) {
     this.x = spawnX;
     this.z = spawnZ;
+    this.prevX = spawnX;
+    this.prevZ = spawnZ;
     this.yaw = spawnYaw;
 
     this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.08, 120);
@@ -238,6 +243,8 @@ export class Player {
   public reset(spawnX: number, spawnZ: number, spawnYaw = 0): void {
     this.x = spawnX;
     this.z = spawnZ;
+    this.prevX = spawnX;
+    this.prevZ = spawnZ;
     this.vx = 0;
     this.vz = 0;
     this.yaw = spawnYaw;
@@ -245,12 +252,13 @@ export class Player {
     this.health = PLAYER.maxHealth;
     this.weapon.reset();
     this.bobTimer = 0;
+    this.prevBobTimer = 0;
     this.recoilOffset = 0;
     this.muzzleFlashTimer = 0;
     this.muzzleLight.intensity = 0;
     this.wallTuckOffset = 0;
     this.shakeTimer = 0;
-    this.syncCameraTransform(false, false);
+    this.syncCameraTransform(false, false, 1);
     this.updateCrystalVisual(0);
   }
 
@@ -388,6 +396,9 @@ export class Player {
 
     const prevX = this.x;
     const prevZ = this.z;
+    this.prevX = prevX;
+    this.prevZ = prevZ;
+    this.prevBobTimer = this.bobTimer;
     const next = moveWithSlide(
       this.x,
       this.z,
@@ -419,8 +430,16 @@ export class Player {
     this.wallTuckOffset += (desiredTuck - this.wallTuckOffset) * Math.min(1, dt * 18);
 
     this.updateCrystalVisual(dt);
-    this.syncCameraTransform(settings.motionEffects, settings.cameraShake);
+    this.syncCameraTransform(settings.motionEffects, settings.cameraShake, 1);
     return weaponRes;
+  }
+
+  public applyRenderInterpolation(
+    alpha: number,
+    motionEffects: boolean,
+    cameraShake: boolean,
+  ): void {
+    this.syncCameraTransform(motionEffects, cameraShake, alpha);
   }
 
   public getHorizontalSpeed(): number {
@@ -443,8 +462,13 @@ export class Player {
     this.crystalMat.emissiveIntensity = 0.42 + r * 1.35;
   }
 
-  private syncCameraTransform(motionEffects: boolean, cameraShake: boolean): void {
-    const bobOffset = motionEffects ? Math.sin(this.bobTimer) * 0.045 : 0;
+  private syncCameraTransform(motionEffects: boolean, cameraShake: boolean, alpha = 1): void {
+    const t = Math.max(0, Math.min(1, alpha));
+    const renderX = this.prevX + (this.x - this.prevX) * t;
+    const renderZ = this.prevZ + (this.z - this.prevZ) * t;
+    const renderBob = this.prevBobTimer + (this.bobTimer - this.prevBobTimer) * t;
+
+    const bobOffset = motionEffects ? Math.sin(renderBob) * 0.045 : 0;
     let shakeX = 0;
     let shakeY = 0;
     if (cameraShake && this.shakeTimer > 0) {
@@ -453,7 +477,7 @@ export class Player {
       shakeY = (Math.random() * 2 - 1) * mag;
     }
 
-    this.camera.position.set(this.x + shakeX, PLAYER.eyeHeight + bobOffset + shakeY, this.z);
+    this.camera.position.set(renderX + shakeX, PLAYER.eyeHeight + bobOffset + shakeY, renderZ);
     this.camera.rotation.y = this.yaw;
     this.camera.rotation.x = this.pitch;
     this.camera.rotation.z = 0;
@@ -461,8 +485,8 @@ export class Player {
     const zOffset = RIFLE_REST.z + this.recoilOffset + this.wallTuckOffset;
     if (motionEffects) {
       this.weaponGroup.position.set(
-        RIFLE_REST.x + Math.cos(this.bobTimer) * 0.008,
-        RIFLE_REST.y + Math.sin(this.bobTimer * 2) * 0.008,
+        RIFLE_REST.x + Math.cos(renderBob) * 0.008,
+        RIFLE_REST.y + Math.sin(renderBob * 2) * 0.008,
         zOffset,
       );
     } else {

@@ -10,13 +10,16 @@
     "preview": "vite preview --config vite.config.js",
     "test": "vitest run --config vite.config.js",
     "screenshot": "node scripts/capture-screenshot.mjs",
-    "benchmark:m1": "node scripts/benchmark-milestone1.mjs"
+    "benchmark:m1": "node scripts/benchmark-milestone1.mjs",
+    "capture:pathtracer": "node scripts/capture-pathtracer.mjs"
   },
   "dependencies": {
     "three": "^0.174.0"
   },
   "devDependencies": {
     "@types/three": "^0.174.0",
+    "three-gpu-pathtracer": "^0.0.23",
+    "three-mesh-bvh": "^0.8.0",
     "typescript": "^5.8.2",
     "vite": "^6.2.0",
     "vitest": "^3.0.8"
