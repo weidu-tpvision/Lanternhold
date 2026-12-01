@@ -116,7 +116,7 @@ export class Game {
   private fireHeld = false;
   private interactRequested = false;
 
-  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
+  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, private readonly cisternArch?: THREE.Group) {
     this.canvas = canvas;
     this.settings = loadSettings();
     this.renderProfile = parseRenderProfile(window.location.search);
@@ -388,6 +388,7 @@ export class Game {
       fakeAO: this.renderProfile.fakeAO,
       volumetricLights: this.renderProfile.volumetricLights,
       waterReflections: this.renderProfile.waterReflections,
+      cisternArch: this.cisternArch,
     });
     this.scene.add(this.level.group);
 
@@ -440,6 +441,7 @@ export class Game {
       fakeAO: this.renderProfile.fakeAO,
       volumetricLights: this.renderProfile.volumetricLights,
       waterReflections: this.renderProfile.waterReflections,
+      cisternArch: this.cisternArch,
     });
     this.scene.add(this.level.group);
 

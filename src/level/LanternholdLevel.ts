@@ -9,6 +9,7 @@ import {
 import type { SealId } from '../game/RunState';
 import { makeBoxFromCenter, type BoxCollider2D } from '../physics/collision';
 import { NavGrid } from '../physics/navgrid';
+import { CISTERN_ARCH_POSITION, createCisternArch, createCisternArchColliders } from './CisternArch';
 import {
   CISTERN_BASIN,
   LEVEL_COLORS,
@@ -149,6 +150,7 @@ export interface LanternholdLevelOptions {
   volumetricLights?: boolean;
   /** Whether to enable real-time planar reflections on the Cistern water basin (default true). */
   waterReflections?: boolean;
+  cisternArch?: THREE.Group;
 }
 
 export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): LanternholdLevelData {
@@ -682,6 +684,22 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
 
   // === STORYBOOK PROPS: CISTERN WATER, FORGE EMBERS, CEILING BEAMS & COURTYARD TREES ===
   const basin = CISTERN_BASIN;
+  if (options.cisternArch) {
+    group.add(createCisternArch(options.cisternArch));
+    const piers = createCisternArchColliders();
+    colliders.push(...piers);
+    if (enableFakeAO) {
+      for (const pier of piers) {
+        const shadow = new THREE.Mesh(
+          new THREE.PlaneGeometry((pier.maxX - pier.minX) * 2.6, (pier.maxZ - pier.minZ) * 2.2),
+          contactShadowMat,
+        );
+        shadow.rotation.x = -Math.PI / 2;
+        shadow.position.set((pier.minX + pier.maxX) / 2, 0.022, (pier.minZ + pier.maxZ) / 2);
+        group.add(shadow);
+      }
+    }
+  }
   const rimWidth = 0.16;
   const rimInset = 0.012;
   const rimMat = getMat(0x68869e);
@@ -1217,6 +1235,10 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
   addLight(0xffb95e, 3, 3.5, 5.5, 2.8, 7.55);
   addLight(0xffe0a3, 13, 8, -11.5, 3.2, 0); // Entrance hall
   addLight(0x88d6f1, 26, 17, -10, 2.8, 20.25); // Cistern
+  if (options.cisternArch) {
+    const { x, z } = CISTERN_ARCH_POSITION;
+    addLight(0xffdfad, 9.5, 6, x - 1.65, 3.5, z - 2.0);
+  }
   addLight(0xffb477, 27, 15, 11.6, 2.7, 20); // Forge hearth
   addLight(0xffe0a3, 15, 13, 0, 3.1, 20); // Wing connector
   const vaultShadowLight = addLight(0xc792ff, 44, 24, 0, 3.4, -19.5, true); // Vault with soft shadows
