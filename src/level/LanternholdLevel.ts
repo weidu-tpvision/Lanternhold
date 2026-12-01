@@ -233,7 +233,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   // Warm recessed coffered ceiling bay over the Central Hub lantern
   const hubCoffer = new THREE.Mesh(
     new THREE.PlaneGeometry(8.2, 8.2),
-    new THREE.MeshStandardMaterial({ color: 0x74727a, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: 0x8d8478, roughness: 0.85 }),
   );
   hubCoffer.rotation.x = Math.PI / 2;
   hubCoffer.position.set(0, WALL_H - 0.02, 0);
@@ -761,12 +761,12 @@ export function buildLanternholdLevel(): LanternholdLevelData {
 
   // Chunky warm honey-oak wooden ceiling rafters + angled diagonal knee braces across Hub and Vault
   const beamMat = new THREE.MeshStandardMaterial({
-    color: 0xb57c47,
+    color: 0xe6b57e,
     map: woodTex.map,
     normalMap: woodTex.normalMap,
     normalScale: new THREE.Vector2(0.2, 0.2),
     roughnessMap: woodTex.roughnessMap,
-    roughness: 0.82,
+    roughness: 0.78,
   });
   for (const bz of [-4, 4]) {
     const hubBeamX = new THREE.Mesh(new THREE.BoxGeometry(16, 0.42, 0.46), beamMat);
@@ -1031,8 +1031,8 @@ export function buildLanternholdLevel(): LanternholdLevelData {
 
   group.add(hubLanternGroup);
 
-  group.add(new THREE.HemisphereLight(0xa6bee8, 0x44485e, 0.83));
-  group.add(new THREE.AmbientLight(0x91a8d2, 0.19));
+  group.add(new THREE.HemisphereLight(0xa8c2eb, 0x454d66, 0.72));
+  group.add(new THREE.AmbientLight(0x90a8d4, 0.14));
 
   const addLight = (
     color: number,
@@ -1054,10 +1054,10 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     }
     group.add(l);
   };
-  addLight(0xffcd82, 24, 8.5, 0, 3.05, 0, true); // Central lantern
-  addLight(0xffb36d, 5.5, 5.2, -6.5, 2.8, -7.2);
-  addLight(0xffb36d, 5.5, 5.2, 6.5, 2.8, -7.2);
-  addLight(0xb2c7e8, 10, 14, 0, 2.4, 5.4); // Cool fill across the Hub floor and north wall
+  addLight(0xffcb78, 30, 13.5, 0, 3.05, 0, true); // Central lantern
+  addLight(0xffb866, 9.5, 7.5, -6.5, 2.8, -7.2);
+  addLight(0xffb866, 9.5, 7.5, 6.5, 2.8, -7.2);
+  addLight(0xaac4eb, 8.5, 15, 0, 2.4, 5.4); // Cool fill across the Hub floor and north wall
   addLight(0x9571e3, 4, 4.1, 0, 2.7, -7.25);
   addLight(0x52c7ff, 3, 3.5, -5.5, 2.8, 7.55);
   addLight(0xffb95e, 3, 3.5, 5.5, 2.8, 7.55);

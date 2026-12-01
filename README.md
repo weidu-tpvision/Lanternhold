@@ -45,7 +45,7 @@ The Hub uses cool slate stone, staggered flagstones, and a warm pool of light be
 - **Vault.** Step inside to damage the Guardian. Dodge out of its lit charge path and aim at the back crystal when it crashes into stone.
 - **Escape.** Follow Mara's lanterns through the service passage. Sprint between pieces of cover to reach the Spitter, then return to the Hub for the final guard.
 
-The victory recap shows active elapsed time, damage taken, Guardian weak-point hits, and stars earned. Time and combat stats carry through Vault checkpoint retries. Your fastest clear is saved in this browser. The elapsed-time update starts a fresh personal-best record.
+The victory recap shows active elapsed time, damage taken, Guardian weak-point hits, and stars earned. Retrying from the Vault checkpoint rolls back time and combat stats to the checkpoint snapshot. Your fastest clear is saved in this browser. The elapsed-time update starts a fresh personal-best record.
 
 ---
 
@@ -114,7 +114,8 @@ Running `npm run build` outputs a self-contained static bundle in `dist/` (using
     │   ├── Enemy.ts            # Prowler, Vault Guardian & Spitter state machines + flip defeat
     │   └── Interactables.ts    # DoorGate, SealPedestal, MaraCell & escape route guide
     ├── level/
-    │   ├── LanternholdLevel.ts # Full fortress layout, instanced dungeon stones, columns & lanterns
+    │   ├── LanternholdData.ts  # Static fortress walls, enemy/medkit spawns & Mara escape route
+    │   ├── LanternholdLevel.ts # Procedural 3D fortress assembly, instanced stones, columns & lights
     │   └── ProceduralTextures.ts # Canvas2D stone, wood, door & contact-AO texture generators
     ├── audio/
     │   └── SoundEngine.ts      # Procedural Web Audio API sound synthesizer

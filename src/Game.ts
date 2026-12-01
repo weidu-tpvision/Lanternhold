@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -27,6 +28,7 @@ const VICTORY_SHOT_SECONDS = 2.2;
 export class Game {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly envRenderTarget: THREE.WebGLRenderTarget;
   private readonly composer: EffectComposer;
   private readonly scene: THREE.Scene;
   private readonly player: Player;
@@ -79,12 +81,23 @@ export class Game {
     this.scene.background = new THREE.Color(0x212638);
     this.scene.fog = new THREE.FogExp2(0x212638, 0.014);
 
+    // Lightweight procedural environment map for soft stone, brass, and crystal reflections
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
+    pmrem.dispose();
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.16;
+
     this.sound = new SoundEngine();
     this.sound.setVolume(this.settings.volume);
 
     this.effects = new EffectsManager(this.scene);
 
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
+    this.player.viewmodelScene.environment = this.envRenderTarget.texture;
+    this.player.viewmodelScene.environmentIntensity = 0.20;
     this.scene.add(this.player.camera);
 
     // HDR post-processing pipeline for selective emissive bloom (lanterns, torches, bolts, seals)
@@ -128,6 +141,7 @@ export class Game {
     this.sound.dispose();
     this.ui.dispose();
     this.disposeObject3D(this.player.viewmodelScene);
+    this.envRenderTarget.dispose();
     for (const pass of this.composer.passes) {
       pass.dispose();
     }
