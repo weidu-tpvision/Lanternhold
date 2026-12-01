@@ -76,7 +76,7 @@ const VOLUMETRIC_FRAGMENT_SHADER = /* glsl */ `
     float edgeFade = pow(clamp(ndotv, 0.0, 1.0), uEdgePower);
 
     // Smooth entry near the source (vUv.y = 1) and progressive attenuation toward vUv.y = 0.
-    float sourceFade = smoothstep(1.0, 0.90, vUv.y);
+    float sourceFade = 1.0 - smoothstep(0.90, 1.0, vUv.y);
     float tailFade = pow(smoothstep(0.0, 0.96, vUv.y), uFalloffPower);
     float verticalFade = sourceFade * tailFade;
 

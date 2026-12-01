@@ -55,15 +55,18 @@ Intel Arc 140T（16 GB）、无头 Edge、1920 × 1080、1× 渲染比例。两�
 
 1. **实现方案**：新增 [src/vfx/VolumetricLight.ts](../src/vfx/VolumetricLight.ts)，用自定义 GLSL `ShaderMaterial` 构建无端盖圆锥光柱（`FrontSide` + `AdditiveBlending` + `depthWrite: false`，不投射/接收阴影），具备：
    - **菲涅尔边缘柔化**（`pow(abs(dot(N, V)), uEdgePower)`）消除圆锥硬轮廓；
-   - **垂直亮度衰减 + 相机近距溶解**（`smoothstep(0.9, 2.8, vViewDist)`），玩家走入光束下方时平滑淡出，不遮挡准星和战斗视野；
+   - **垂直亮度衰减**：光源端使用 `1.0 - smoothstep(0.90, 1.0, vUv.y)` 淡出。GLSL 的 `smoothstep` 要求第一个边界值小于第二个边界值；
+   - **相机近距衰减**：`smoothstep(0.9, 2.8, vViewDist)` 按相机到光柱表面片元的距离减弱亮度。光柱只渲染正面，视点进入锥体时仍可能看到光束突然消失；
    - **程序化丁达尔条纹与微尘漂浮**，在 `stepAtmosphere()` 中随 `uTime` 缓动，并将线性亮度控制在 `UnrealBloomPass` 阈值（`1.08`）以下避免过曝发雾。
 2. **场景部署**：在 [src/level/LanternholdLevel.ts](../src/level/LanternholdLevel.ts) 中按区域氛围布置 6 处主题光柱——中央大厅吊灯（暖金）、金库主光（紫罗兰）、Mara 牢笼天光（冷青白）、熔炉火塘（上升橙焰）、蓄水池水潭（冷青）与庭院出口门廊（斜射天光）；支持通过 `?volumetric=0` 关闭用于 A/B 对比。
-3. **Intel Arc 140T（16 GB）两轮 A/B 复测**（`npm run benchmark:m1 -- --trials=2 msaa volumetric-off`，无头 Edge，1920 × 1080，1× 渲染比例）：
+3. **Intel Arc 140T（16 GB）两轮 A/B 复测**（`npm run benchmark:m1 -- --trials=2 msaa volumetric-off`，无头 Edge，1920 × 1080，1× 渲染比例）。下列数据采集于光源端淡出修正之前。
 
-| 场景 | 关闭体积光（`volumetric-off`） | 开启体积光（默认 `msaa`） | GPU 耗时增量 |
+| 场景 | 关闭体积光（`volumetric-off`） | 开启体积光（默认 `msaa`） | GPU 耗时增量（p50 / p95） |
 | --- | ---: | ---: | ---: |
-| Hub（p50 / p95） | 10.41 ms / 11.33 ms（523 calls） | 10.49 ms / 11.56 ms（527 calls） | +0.08 ms（+4 calls） |
-| Vault（p50 / p95） | 8.84 ms / 10.13 ms | 8.92 ms / 10.67 ms | +0.08 ms |
+| Hub（p50 / p95） | 10.41 ms / 11.33 ms（523 calls） | 10.49 ms / 11.56 ms（527 calls） | +0.08 ms / +0.23 ms（+4 calls） |
+| Vault（p50 / p95） | 8.84 ms / 10.13 ms | 8.92 ms / 10.67 ms | +0.08 ms / +0.54 ms |
+
+Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗时变化。仅凭这两轮测试无法精确量化光柱的独立开销。
 
 ### 2.3 后续画质实验
 
