@@ -72,6 +72,7 @@ npm test            # Run unit tests (Vitest)
 npm run build       # Build static production bundle to dist/
 npm run preview     # Preview the production bundle locally
 npm run screenshot -- assets/hub-gameplay.png  # Refresh the README capture after building
+npm run benchmark:m1 # Capture 1920x1080 A/B screenshots & Vault frame-time baseline
 ```
 
 ### Deploy Anywhere

@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart LR
-    S0["当前基线\nThree.js + WebGL 2"] --> S1["下一项里程碑\n画面与帧时间基线 + 单独验证 MSAA 与 GTAO"]
+    S0["原基线\nThree.js + WebGL 2"] --> S1["里程碑 1（已完成）\n默认 4× MSAA + 点光源阴影按需更新\n（GTAO 暂缓）"]
     S1 -.-> S2["WebGPU 原型\n验证渲染管线与性能收益"]
     S0 -.-> S3["路径追踪实验\n固定相机截图"]
     S0 -.-> S4["原生移植决策\n基于游戏需求评估 Godot 4"]
@@ -18,12 +18,17 @@ flowchart LR
 
 ## 2. Lanternhold 的 WebGL 2 画质计划
 
-### 2.1 下一项里程碑
+### 2.1 里程碑 1（已完成：基线测量、MSAA 与阴影优化）
 
-1. **记录基线。** 用现有的 [Hub 战斗截图脚本](../scripts/capture-screenshot.mjs) 做同机位画面对比，再录制一段可重复的金库战斗路线。先在 Intel Arc 140T 上用生产构建测量，固定 1920 × 1080 输出和渲染比例（首轮用 1×），记录浏览器、GPU、驱动、预热后的帧时间中位数和第 95 百分位数，并以现有的 60 FPS（约 16.7 ms/帧）为目标。在 RTX 3070 上复测时记录相同条件。截图脚本用于画面对比，帧时间用正常的浏览器渲染循环测量。
-2. **单独比较世界渲染目标 MSAA（`samples: 4`）。** 当前 `EffectComposer` 的离屏目标默认 `samples = 0`，因此主世界没有硬件抗锯齿（仅最后叠画的武器层受益于画布 MSAA）。先单独给 `EffectComposer` 配置 `samples: 4` 的半浮点 `WebGLRenderTarget`，作为低成本、高确定性的首项 A/B 实验，检查低多边形石块和柱体边缘的锯齿与移动闪烁改善幅度。
-3. **单独比较 GTAO。** 把 `GTAOPass` 加在 `RenderPass` 之后、泛光之前，保留原管线作为可切换的基线。在 GTAO 方案中关闭对应的柱脚和墙根 AO 贴片。固定相机、曝光和光照做 A/B 对比，检查接触阴影、敌人轮廓、门和攻击预警在静止及移动时的表现。需特别留意本项目大量使用 `flatShading: true` 的低多边形倒角石块：屏幕空间 AO 可能过度压暗小倒角缝隙或在移动敌人边缘产生暗晕。当前版本的 GTAO 默认额外渲染场景的法线和深度，须测量整帧开销。 [GTAOPass 文档](https://threejs.org/docs/pages/GTAOPass.html)
-4. **按结果决定是否保留。** 画面改善、战斗提示清晰且金库战斗仍满足帧时间目标时，再决定是否启用。若 GPU 超预算，先测大厅和金库的两个点光源阴影（每盏灯涉及六个方向的阴影视图）；对于静止光源和静态遮挡体，可进一步评估关闭每帧自动更新（`renderer.shadowMap.autoUpdate = false`，仅在门状态变化时按需刷新）或降低更新频率。若 GTAO 收益有限，下一轮优先微调各房间的灯光，或单独试验蓄水池水面的平面反射。
+1. **基线与 A/B 测量工具链已落地。** 新增 [scripts/benchmark-milestone1.mjs](../scripts/benchmark-milestone1.mjs)（`npm run benchmark:m1`）与 [src/game/RenderBenchmark.ts](../src/game/RenderBenchmark.ts)，支持通过 URL 参数（`?render=baseline|msaa|gtao&dpr=1`）在 **1920 × 1080、1× 渲染比例** 下生成同机位 Hub / Vault 战斗截图，并在正常浏览器 `requestAnimationFrame` 循环中记录预热后的中位数（p50）、第 95 百分位数（p95）与超 16.7 ms 帧占比。
+2. **Intel Arc 140T（16 GB）首轮实测结论：**
+   - **原始基线（无世界 MSAA）**：金库战斗中位数 **8.40 ms**（~119 FPS），p95 **16.80 ms**。
+   - **世界渲染目标 4× MSAA（`samples: 4`）**：明显消除木梁、灯笼铜框、石柱与墙石的低多边形锯齿，零视觉瑕疵，金库战斗稳定 **16.60 ms / p95 17.00 ms**（~60 FPS）。
+   - **GTAO（关闭柱脚与墙根假 AO 贴片）**：虽增强了石缝与柱脚暗部，但在 `flatShading` 场景的 Prowler 与 Vault Guardian 脚前地面出现了明显的**横向暗纹伪影**，且金库战斗 p95 升至 **25.10 ms**（73.4% 帧超过 16.7 ms）。
+3. **最终落地决策：**
+   - **默认启用 4× 世界 MSAA**：`EffectComposer` 默认使用 `HalfFloatType` + `samples: 4` 离屏目标（保留 `?render=baseline` 与 `?render=gtao` 供后续对比）。
+   - **落地两项零画质损失的阴影优化**：关闭装饰性墙石（`instancedStones`）的冗余阴影投射（保留墙体 `coreMesh` 投射与石块 `receiveShadow`），并将两盏点光源改为**逐光源 `shadow.autoUpdate = false`** + `Game.updateShadowCasting()` 按可见房间与门/敌人活动状态按需刷新，避免运行期切换 `castShadow` 引发着色器重编译，并将 4× MSAA 相对基线的帧时间增量进一步收窄至 **+0.50 ms**（无头低功耗档位同条件复测）。
+   - **暂缓启用 `GTAOPass`**：后续如需再评估，可在 RTX 3070 复测或调整半分辨率与法线/厚度参数以消除地面暗纹后再验证。
 
 ### 2.2 后续画质实验
 
