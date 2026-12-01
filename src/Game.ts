@@ -1061,6 +1061,14 @@ export class Game {
     );
   }
 
+  private isShadowLightOccluded(light: THREE.PointLight): boolean {
+    if (light !== this.level.shadowLights.vault) return false;
+    const { vault, service } = this.level.doors;
+    if (!vault.isClosed || !service.isClosed) return false;
+    // The Vault and its entry corridor (x < 8.5, z < -8.5) are sealed off while both doors are closed.
+    return !(this.player.x < 8.5 && this.player.z < -8.5);
+  }
+
   private updateShadowCasting(): void {
     if (this.dirtyShadowLights.size === 0) return;
     const camera = this.player.camera;
@@ -1069,6 +1077,7 @@ export class Game {
     this.shadowFrustum.setFromProjectionMatrix(this.shadowViewProjection);
 
     for (const light of this.dirtyShadowLights) {
+      if (this.isShadowLightOccluded(light)) continue;
       this.shadowInfluence.center.copy(light.position);
       this.shadowInfluence.radius = light.distance;
       if (this.shadowFrustum.intersectsSphere(this.shadowInfluence)) {

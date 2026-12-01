@@ -149,6 +149,10 @@ export class DoorGate {
     return this.isOpen;
   }
 
+  public get isClosed(): boolean {
+    return !this.isOpen && this.openProgress === 0;
+  }
+
   public setOpen(open: boolean, instant = false): void {
     this.isOpen = open;
     this.collider.active = !open;

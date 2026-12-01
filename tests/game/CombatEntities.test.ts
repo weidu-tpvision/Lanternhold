@@ -37,11 +37,19 @@ function createContext(overrides: Partial<EnemyStepContext> = {}): EnemyStepCont
 describe('Door shadow invalidation', () => {
   it('reports the final movement step and then reports that the panel is stationary', () => {
     const door = new DoorGate({ id: 'test', x: 0, z: 0, width: 4, depth: 0.6 });
+    expect(door.isClosed).toBe(true);
     expect(door.step(1)).toBe(false);
     door.setOpen(true);
+    expect(door.isClosed).toBe(false);
     expect(door.step(0.5)).toBe(true);
     expect(door.step(0.5)).toBe(true);
     expect(door.step(0.5)).toBe(false);
+    door.setOpen(false);
+    expect(door.isClosed).toBe(false);
+    expect(door.step(0.5)).toBe(true);
+    expect(door.isClosed).toBe(false);
+    expect(door.step(0.5)).toBe(true);
+    expect(door.isClosed).toBe(true);
   });
 });
 
