@@ -9,7 +9,8 @@
 ```mermaid
 flowchart LR
     S0["原基线\nThree.js + WebGL 2"] --> S1["里程碑 1（已完成）\n默认 4× MSAA + 点光源阴影按需更新\n（GTAO 暂缓）"]
-    S1 -.-> S2["WebGPU 原型\n验证渲染管线与性能收益"]
+    S1 --> S1B["里程碑 2（已完成）\n程序化体积光束（God Rays）\nGLSL 丁达尔光柱 + 视线柔和衰减"]
+    S1B -.-> S2["WebGPU 原型\n验证渲染管线与性能收益"]
     S0 -.-> S3["路径追踪实验\n固定相机截图"]
     S0 -.-> S4["原生移植决策\n基于游戏需求评估 Godot 4"]
 ```
@@ -50,12 +51,25 @@ Intel Arc 140T（16 GB）、无头 Edge、1920 × 1080、1× 渲染比例。两�
 
 构建后运行 `npm run benchmark:m1 -- --trials=2 msaa depth-resolve` 可复测深度解析。工具将截图和 JSON 写入 `benchmark-results/milestone1-followup/`，并记录整帧绘制调用、逐灯阴影刷新次数、浏览器帧间隔，以及设备支持时的 GPU 耗时。
 
-### 2.2 后续画质实验
+### 2.2 里程碑 2（已完成：程序化体积光束 / God Rays）
+
+1. **实现方案**：新增 [src/vfx/VolumetricLight.ts](../src/vfx/VolumetricLight.ts)，用自定义 GLSL `ShaderMaterial` 构建无端盖圆锥光柱（`FrontSide` + `AdditiveBlending` + `depthWrite: false`，不投射/接收阴影），具备：
+   - **菲涅尔边缘柔化**（`pow(abs(dot(N, V)), uEdgePower)`）消除圆锥硬轮廓；
+   - **垂直亮度衰减 + 相机近距溶解**（`smoothstep(0.9, 2.8, vViewDist)`），玩家走入光束下方时平滑淡出，不遮挡准星和战斗视野；
+   - **程序化丁达尔条纹与微尘漂浮**，在 `stepAtmosphere()` 中随 `uTime` 缓动，并将线性亮度控制在 `UnrealBloomPass` 阈值（`1.08`）以下避免过曝发雾。
+2. **场景部署**：在 [src/level/LanternholdLevel.ts](../src/level/LanternholdLevel.ts) 中按区域氛围布置 6 处主题光柱——中央大厅吊灯（暖金）、金库主光（紫罗兰）、Mara 牢笼天光（冷青白）、熔炉火塘（上升橙焰）、蓄水池水潭（冷青）与庭院出口门廊（斜射天光）；支持通过 `?volumetric=0` 关闭用于 A/B 对比。
+3. **Intel Arc 140T（16 GB）两轮 A/B 复测**（`npm run benchmark:m1 -- --trials=2 msaa volumetric-off`，无头 Edge，1920 × 1080，1× 渲染比例）：
+
+| 场景 | 关闭体积光（`volumetric-off`） | 开启体积光（默认 `msaa`） | GPU 耗时增量 |
+| --- | ---: | ---: | ---: |
+| Hub（p50 / p95） | 10.41 ms / 11.33 ms（523 calls） | 10.49 ms / 11.56 ms（527 calls） | +0.08 ms（+4 calls） |
+| Vault（p50 / p95） | 8.84 ms / 10.13 ms | 8.92 ms / 10.67 ms | +0.08 ms |
+
+### 2.3 后续画质实验
 
 | 升级项 | 解决什么痛点 | 核心原理 | 在本项目中的落地方式 |
 | :--- | :--- | :--- | :--- |
 | **SSR**（屏幕空间反射） | 为世界中的反光表面补充倒影 | 在屏幕深度缓冲上做步进射线追踪，反射当前帧中可见的物体 | 若蓄水池的局部反射试验表明还有更广泛的需求，再评估 `SSRPass`。步枪在世界后处理结束后单独绘制 |
-| **体积光（Volumetric Light / God Rays）** | 让中央大厅灯笼、熔炉火光和室外庭院门口出现“丁达尔光束” | 沿相机视线步进采样阴影贴图，累加空气散射光强，或使用轻量级光照圆锥体 Shader | 自定义片元着色器 Pass 或半透明噪声光柱 |
 | **调色与抗锯齿** | 统一房间调色并减轻移动时的边缘闪烁 | 分别试验 LUT 调色、世界渲染目标的 MSAA 或屏幕空间抗锯齿 | 每轮只改一项。根据效果所需的色彩空间确定与 `OutputPass` 的顺序，并检查世界和武器的亮度 |
 | **间接光（GI 近似）** | 为现场灯光补充房间局部的色彩反射 | 烘焙静态光照贴图，或按房间显式选择和混合探针 | Three.js r174 的 WebGL 渲染器把场景中的 `LightProbe` 系数合并为全局漫反射光照。房间内摆放探针需要配合显式的空间混合。 [r174 源码](https://github.com/mrdoob/three.js/blob/r174/src/renderers/webgl/WebGLLights.js) |
 | **几何细节与材质升级** | 摆脱纯几何拼接，走向精细 PBR | 引入 **glTF / GLB** 模型（支持 Draco 压缩）、**Parallax Occlusion Mapping（视差遮蔽贴图）** 让平面砖墙拥有真实凹凸深度 | 使用 `GLTFLoader` 加载资产，扩展 `MeshStandardMaterial` |

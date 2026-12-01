@@ -9,6 +9,7 @@ export interface RenderProfile {
   resolveDepth: boolean;
   bloomScale: number;
   floorContactShadows: boolean;
+  volumetricLights: boolean;
 }
 
 export interface FrameTimeStats {
@@ -106,6 +107,7 @@ export function parseRenderProfile(search: string): RenderProfile {
       ? 0
       : params.get('bloomScale') === '0.5' ? 0.5 : 1,
     floorContactShadows: parseBoolParam(params.get('floorContactShadows')) ?? false,
+    volumetricLights: parseBoolParam(params.get('volumetric')) ?? true,
   };
 }
 

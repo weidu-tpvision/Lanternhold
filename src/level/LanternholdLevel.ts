@@ -26,6 +26,7 @@ import {
   createWoodTextures,
   type BrickTextureSet,
 } from './ProceduralTextures';
+import { createVolumetricLightShaft, type VolumetricShaftHandle } from '../vfx/VolumetricLight';
 
 export type { LevelEnemySpec, MedkitSpawnSpec, WallBlock };
 
@@ -142,10 +143,13 @@ export interface LanternholdLevelData {
 export interface LanternholdLevelOptions {
   /** Whether to place static fake contact-shadow / wall-edge AO decals (disabled during GTAO A/B). */
   fakeAO?: boolean;
+  /** Whether to place volumetric light shafts under focal lights (default true). */
+  volumetricLights?: boolean;
 }
 
 export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): LanternholdLevelData {
   const enableFakeAO = options.fakeAO ?? true;
+  const enableVolumetricLights = options.volumetricLights ?? true;
   const group = new THREE.Group();
   const colliders: BoxCollider2D[] = [];
 
@@ -743,10 +747,105 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
   }
   group.add(forgeSparks);
 
+  const volumetricShafts: VolumetricShaftHandle[] = enableVolumetricLights
+    ? [
+        // Central Hub hanging lantern: warm golden Tyndall cone
+        createVolumetricLightShaft({
+          from: [0, WALL_H - 1.32, 0],
+          to: [0, 0.02, 0],
+          fromRadius: 0.38,
+          toRadius: 2.45,
+          color: 0xffd27a,
+          opacity: 0.44,
+          edgePower: 1.75,
+          falloffPower: 1.15,
+          pulseSpeed: 1.15,
+          phase: 0.0,
+          driftDirection: -1,
+        }),
+        // Vault sanctum overhead violet light shaft
+        createVolumetricLightShaft({
+          from: [0, WALL_H - 0.08, -19.5],
+          to: [0, 0.04, -19.5],
+          fromRadius: 0.65,
+          toRadius: 3.1,
+          color: 0xc992ff,
+          opacity: 0.38,
+          edgePower: 1.8,
+          falloffPower: 1.2,
+          pulseSpeed: 0.9,
+          phase: 1.4,
+          driftDirection: -1,
+        }),
+        // Vault Mara cell skylight beam
+        createVolumetricLightShaft({
+          from: [0, WALL_H - 0.08, -24.2],
+          to: [0, 0.18, -24.2],
+          fromRadius: 0.55,
+          toRadius: 1.85,
+          color: 0xaadfff,
+          opacity: 0.34,
+          edgePower: 1.85,
+          falloffPower: 1.15,
+          pulseSpeed: 0.8,
+          phase: 2.0,
+          driftDirection: -1,
+        }),
+        // Forge hearth rising warm firelight glow
+        createVolumetricLightShaft({
+          from: [12.0, 1.45, 20.0],
+          to: [11.6, WALL_H - 0.1, 20.0],
+          fromRadius: 0.52,
+          toRadius: 1.95,
+          color: 0xff9b48,
+          opacity: 0.36,
+          edgePower: 1.75,
+          falloffPower: 1.25,
+          pulseSpeed: 1.85,
+          phase: 2.3,
+          driftDirection: 1,
+        }),
+        // Cistern cool cyan shaft over the water basin
+        createVolumetricLightShaft({
+          from: [-10.0, WALL_H - 0.08, 20.25],
+          to: [-10.0, basin.height + 0.02, 20.25],
+          fromRadius: 0.55,
+          toRadius: 2.35,
+          color: 0x7cd8f4,
+          opacity: 0.34,
+          edgePower: 1.85,
+          falloffPower: 1.2,
+          pulseSpeed: 0.85,
+          phase: 3.1,
+          driftDirection: -1,
+        }),
+        // Outdoor victory courtyard angled sky beam outside the Exit Gate
+        createVolumetricLightShaft({
+          from: [-17.8, WALL_H + 0.4, 0],
+          to: [-14.9, 0.04, 0],
+          fromRadius: 0.85,
+          toRadius: 2.25,
+          color: 0xbde8ff,
+          opacity: 0.38,
+          edgePower: 1.75,
+          falloffPower: 1.15,
+          pulseSpeed: 0.7,
+          phase: 4.2,
+          driftDirection: -1,
+        }),
+      ]
+    : [];
+  for (const shaft of volumetricShafts) {
+    group.add(shaft.mesh);
+  }
+
   const sparkTransform = new THREE.Object3D();
   let atmosphereTime = 0;
   const stepAtmosphere = (dt: number) => {
     atmosphereTime += dt;
+    for (const shaft of volumetricShafts) {
+      shaft.setTime(atmosphereTime);
+    }
     for (let i = 0; i < cisternRipples.length; i++) {
       const progress = (atmosphereTime / 3.8 + i / cisternRipples.length) % 1;
       const ripple = cisternRipples[i];

@@ -365,7 +365,10 @@ export class Game {
     this.escapeSpawned = false;
     this.interactRequested = false;
 
-    this.level = buildLanternholdLevel({ fakeAO: this.renderProfile.fakeAO });
+    this.level = buildLanternholdLevel({
+      fakeAO: this.renderProfile.fakeAO,
+      volumetricLights: this.renderProfile.volumetricLights,
+    });
     this.scene.add(this.level.group);
 
     // Pre-register every encounter's enemy IDs (including escape enemies before spawning!)
@@ -411,7 +414,10 @@ export class Game {
     this.escapeSpawned = false;
     this.interactRequested = false;
 
-    this.level = buildLanternholdLevel({ fakeAO: this.renderProfile.fakeAO });
+    this.level = buildLanternholdLevel({
+      fakeAO: this.renderProfile.fakeAO,
+      volumetricLights: this.renderProfile.volumetricLights,
+    });
     this.scene.add(this.level.group);
 
     // Pre-vault doors open instantly and both seal sockets lit
