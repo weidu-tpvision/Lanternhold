@@ -28,8 +28,10 @@ import {
   type LanternholdLevelData,
   type LevelEnemySpec,
 } from './level/LanternholdLevel';
+import { RoomIndirectLight } from './level/RoomIndirectLight';
 import { rayVsCylinderY, raycastWorld } from './physics/raycast';
 import { HudAndMenus, type ScreenMode } from './ui/HudAndMenus';
+import { RoomColorGradePass } from './vfx/ColorGradePass';
 import { EffectsManager, MedkitPickup, type OrbProjectile } from './vfx/Effects';
 
 const VICTORY_SHOT_SECONDS = 2.2;
@@ -72,6 +74,8 @@ export class Game {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly envRenderTarget: THREE.WebGLRenderTarget;
   private readonly composer: EffectComposer;
+  private readonly colorGradePass?: RoomColorGradePass;
+  private readonly indirectLight?: RoomIndirectLight;
   private readonly renderProfile: RenderProfile;
   private readonly frameTimeRecorder?: FrameTimeRecorder;
   private readonly gpuTimer?: RenderGpuTimer;
@@ -148,6 +152,10 @@ export class Game {
     pmrem.dispose();
     this.scene.environment = this.envRenderTarget.texture;
     this.scene.environmentIntensity = 0.16;
+    if (this.renderProfile.indirectLight) {
+      this.indirectLight = new RoomIndirectLight(0.28);
+      this.scene.add(this.indirectLight.probe);
+    }
 
     this.sound = new SoundEngine();
     this.sound.setVolume(this.settings.volume);
@@ -198,6 +206,10 @@ export class Game {
       this.composer.addPass(new ScaledBloomPass(this.renderProfile.bloomScale));
     }
     this.composer.addPass(new OutputPass());
+    if (this.renderProfile.colorGrade) {
+      this.colorGradePass = new RoomColorGradePass();
+      this.composer.addPass(this.colorGradePass);
+    }
 
     const recorder = this.frameTimeRecorder;
     if (recorder) {
@@ -249,6 +261,7 @@ export class Game {
     this.sound.dispose();
     this.ui.dispose();
     this.disposeObject3D(this.player.viewmodelScene);
+    this.indirectLight?.probe.dispose();
     this.envRenderTarget.dispose();
     for (const pass of this.composer.passes) {
       pass.dispose();
@@ -405,6 +418,8 @@ export class Game {
 
     this.ui.setCheckpointAvailable(false);
     this.player.reset(this.level.spawn.x, this.level.spawn.z, this.level.spawn.yaw);
+    this.indirectLight?.update(this.player.x, this.player.z, 0, true);
+    this.colorGradePass?.update(this.player.x, this.player.z, 0, true);
     this.level.shadowLights.hub.shadow.needsUpdate = true;
     this.level.shadowLights.vault.shadow.needsUpdate = true;
   }
@@ -456,6 +471,8 @@ export class Game {
       this.level.checkpointSpawn.z,
       this.level.checkpointSpawn.yaw,
     );
+    this.indirectLight?.update(this.player.x, this.player.z, 0, true);
+    this.colorGradePass?.update(this.player.x, this.player.z, 0, true);
     this.level.shadowLights.hub.shadow.needsUpdate = true;
     this.level.shadowLights.vault.shadow.needsUpdate = true;
   }
@@ -1182,6 +1199,8 @@ export class Game {
     }
 
     this.level.updateWaterReflections(this.player.x, this.player.z);
+    this.indirectLight?.update(this.player.camera.position.x, this.player.camera.position.z, clampedDt);
+    this.colorGradePass?.update(this.player.camera.position.x, this.player.camera.position.z, clampedDt);
     this.updateShadowCasting();
     const { hub, vault } = this.level.shadowLights;
     const refreshHub = measuring && hub.shadow.needsUpdate;

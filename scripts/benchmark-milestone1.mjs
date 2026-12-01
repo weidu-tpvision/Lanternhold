@@ -19,6 +19,7 @@ const PROFILES = new Map([
   ['bloom-half', 'render=msaa&bloomScale=0.5'],
   ['floor-contact', 'render=msaa&floorContactShadows=1'],
   ['volumetric-off', 'render=msaa&volumetric=0'],
+  ['m4-off', 'render=msaa&colorGrade=0&gi=0'],
 ]);
 const args = process.argv.slice(2);
 const trialArg = args.find((arg) => arg.startsWith('--trials='));

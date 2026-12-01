@@ -11,7 +11,8 @@ flowchart LR
     S0["原基线\nThree.js + WebGL 2"] --> S1["里程碑 1（已完成）\n默认 4× MSAA + 点光源阴影按需更新\n（GTAO 暂缓）"]
     S1 --> S1B["里程碑 2（已完成）\n程序化体积光束（God Rays）\nGLSL 丁达尔光柱 + 视线柔和衰减"]
     S1B --> S1C["里程碑 3（已完成）\n蓄水池平面水面倒影（Reflector）\n+ 渲染位姿插值（高刷屏平滑）"]
-    S1C -.-> S2["WebGPU 原型\n验证渲染管线与性能收益"]
+    S1C --> S1D["里程碑 4（已完成）\n分区电影调色（ColorGradePass）\n+ 空间混合间接光（LightProbe GI）"]
+    S1D -.-> S2["WebGPU 原型\n验证渲染管线与性能收益"]
     S0 --> S3["路径追踪实验（已完成）\n固定机位 Hub / Cistern 对比\nthree-gpu-pathtracer 0.0.23"]
     S0 -.-> S4["原生移植决策\n基于游戏需求评估 Godot 4"]
 ```
@@ -76,14 +77,25 @@ Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗
    - 支持通过 `?reflections=0|1`（默认开启）进行 A/B 切换。
 2. **高刷屏渲染位姿插值。** 模拟步结束后，游戏仍处于 `playing` 模式时才使用 `alpha = accumulator / fixedStepSeconds` 插值相邻模拟步的位姿。敌人朝向按最短弧插值，鼠标视角即时响应。通关当帧进入 `epilogue` 后，庭院镜头由结局脚本控制。 [游戏循环](../src/Game.ts)
 
-### 2.4 后续画质实验
+### 2.4 里程碑 4（已完成：分区电影调色与空间混合间接光 GI）
+
+1. **分区电影调色（[src/vfx/ColorGradePass.ts](../src/vfx/ColorGradePass.ts)）**：作为轻量 `ShaderPass` 放置在 `OutputPass` 之后（作用于 ACES 色调映射 + sRGB 编码后的 `[0, 1]` 显示色彩空间），根据玩家所在区域（[src/level/RoomZones.ts](../src/level/RoomZones.ts)：Hub、Cistern、Forge、Vault、Courtyard）平滑过渡暗部/高光分离色调、微调对比度与饱和度，并叠加柔和暗角。由于第一人称步枪在 `composer.render()` 之后单独清深度绘制，武器亮度与锐度完全不受暗角或色调偏移影响。支持 `?colorGrade=0|1`。
+2. **分区空间混合间接光（[src/level/RoomIndirectLight.ts](../src/level/RoomIndirectLight.ts)）**：鉴于 Three.js r174 会把场景中多个 `LightProbe` 全局叠加，本项目在场景中仅保留**单个 `THREE.LightProbe`**（强度 `0.28`），在 `Game.loop()` 中按相机位置显式平滑插值 9 阶球谐系数（L0/L1 天花板、地面与墙面彩色漫反射），在出生点与金库存档点恢复时即时对齐（`snap = true`）。支持 `?gi=0|1`。
+3. **Intel Arc 140T（16 GB）两轮 A/B 复测**（`npm run benchmark:m1 -- --trials=2 msaa m4-off`，无头 Edge，1920 × 1080，1× 渲染比例）：
+
+| 场景 | 关闭 M4（`m4-off`） | 开启 M4（默认 `msaa`） | GPU 耗时增量（p50 / p95） |
+| --- | ---: | ---: | ---: |
+| Hub（p50 / p95） | 10.41 ms / 11.45 ms | 11.62 ms / 12.87 ms | +1.21 ms / +1.42 ms |
+| Vault（p50 / p95） | 8.82 ms / 10.12 ms | 10.18 ms / 12.10 ms | +1.36 ms / +1.98 ms |
+
+整帧 GPU 耗时仍稳居 16.67 ms 预算之内，浏览器帧间隔 p95 保持约 17.0 ms。至此，Lanternhold 的经典 WebGL 2 核心画质路线（M1–M4）已全部收官，后续进阶重点转向 WebGPU 原型（`S2`）或 RTX 3070 原生图形实验（`S4`）。
+
+### 2.5 可选延伸实验（WebGL 2）
 
 | 升级项 | 解决什么痛点 | 核心原理 | 在本项目中的落地方式 |
 | :--- | :--- | :--- | :--- |
-| **SSR**（屏幕空间反射） | 为世界中的反光表面补充倒影 | 在屏幕深度缓冲上做步进射线追踪，反射当前帧中可见的物体 | 若蓄水池的局部反射试验表明还有更广泛的需求，再评估 `SSRPass`。步枪在世界后处理结束后单独绘制 |
-| **调色与抗锯齿** | 统一房间调色并减轻移动时的边缘闪烁 | 分别试验 LUT 调色、世界渲染目标的 MSAA 或屏幕空间抗锯齿 | 每轮只改一项。根据效果所需的色彩空间确定与 `OutputPass` 的顺序，并检查世界和武器的亮度 |
-| **间接光（GI 近似）** | 为现场灯光补充房间局部的色彩反射 | 烘焙静态光照贴图，或按房间显式选择和混合探针 | Three.js r174 的 WebGL 渲染器把场景中的 `LightProbe` 系数合并为全局漫反射光照。房间内摆放探针需要配合显式的空间混合。 [r174 源码](https://github.com/mrdoob/three.js/blob/r174/src/renderers/webgl/WebGLLights.js) |
-| **几何细节与材质升级** | 摆脱纯几何拼接，走向精细 PBR | 引入 **glTF / GLB** 模型（支持 Draco 压缩）、**Parallax Occlusion Mapping（视差遮蔽贴图）** 让平面砖墙拥有真实凹凸深度 | 使用 `GLTFLoader` 加载资产，扩展 `MeshStandardMaterial` |
+| **全屏 SSR**（屏幕空间反射） | 若未来除蓄水池外还有更多大面积反光表面 | 在屏幕深度缓冲上做步进射线追踪，反射当前帧中可见的物体 | 蓄水池已由 `Reflector` 局部解决；仅在未来有全局反光需求时再评估 `SSRPass` |
+| **几何细节与材质升级** | 摆脱纯程序化低多边形，走向外部高精度 PBR 资产 | 引入 **glTF / GLB** 模型（支持 Draco 压缩）、**Parallax Occlusion Mapping（视差遮蔽贴图）** | 使用 `GLTFLoader` 加载资产，扩展 `MeshStandardMaterial` |
 
 ---
 

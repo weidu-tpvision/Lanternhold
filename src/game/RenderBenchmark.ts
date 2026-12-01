@@ -11,6 +11,8 @@ export interface RenderProfile {
   floorContactShadows: boolean;
   volumetricLights: boolean;
   waterReflections: boolean;
+  colorGrade: boolean;
+  indirectLight: boolean;
 }
 
 export interface FrameTimeStats {
@@ -110,6 +112,8 @@ export function parseRenderProfile(search: string): RenderProfile {
     floorContactShadows: parseBoolParam(params.get('floorContactShadows')) ?? false,
     volumetricLights: parseBoolParam(params.get('volumetric')) ?? true,
     waterReflections: parseBoolParam(params.get('reflections')) ?? true,
+    colorGrade: parseBoolParam(params.get('colorGrade')) ?? true,
+    indirectLight: parseBoolParam(params.get('gi')) ?? true,
   };
 }
 

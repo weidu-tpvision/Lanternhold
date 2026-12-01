@@ -14,6 +14,8 @@ describe('parseRenderProfile', () => {
       floorContactShadows: false,
       volumetricLights: true,
       waterReflections: true,
+      colorGrade: true,
+      indirectLight: true,
     });
   });
 
@@ -29,6 +31,8 @@ describe('parseRenderProfile', () => {
       floorContactShadows: false,
       volumetricLights: true,
       waterReflections: true,
+      colorGrade: true,
+      indirectLight: true,
     });
   });
 
@@ -44,6 +48,8 @@ describe('parseRenderProfile', () => {
       floorContactShadows: false,
       volumetricLights: true,
       waterReflections: true,
+      colorGrade: true,
+      indirectLight: true,
     });
   });
 
@@ -59,14 +65,16 @@ describe('parseRenderProfile', () => {
       floorContactShadows: false,
       volumetricLights: true,
       waterReflections: true,
+      colorGrade: true,
+      indirectLight: true,
     });
   });
 
-  it('can isolate bloom, MSAA depth resolve, floor contact shadows, volumetric lights, and water reflections', () => {
-    expect(parseRenderProfile('?bloom=0&bloomScale=0.5&resolveDepth=1&floorContactShadows=1&volumetric=0&reflections=0'))
-      .toMatchObject({ bloomScale: 0, resolveDepth: true, floorContactShadows: true, volumetricLights: false, waterReflections: false });
-    expect(parseRenderProfile('?bloomScale=0.5&volumetric=1&reflections=1'))
-      .toMatchObject({ bloomScale: 0.5, volumetricLights: true, waterReflections: true });
+  it('can isolate bloom, MSAA depth resolve, floor contact shadows, volumetric lights, water reflections, color grading, and GI', () => {
+    expect(parseRenderProfile('?bloom=0&bloomScale=0.5&resolveDepth=1&floorContactShadows=1&volumetric=0&reflections=0&colorGrade=0&gi=0'))
+      .toMatchObject({ bloomScale: 0, resolveDepth: true, floorContactShadows: true, volumetricLights: false, waterReflections: false, colorGrade: false, indirectLight: false });
+    expect(parseRenderProfile('?bloomScale=0.5&volumetric=1&reflections=1&colorGrade=1&gi=1'))
+      .toMatchObject({ bloomScale: 0.5, volumetricLights: true, waterReflections: true, colorGrade: true, indirectLight: true });
   });
 });
 

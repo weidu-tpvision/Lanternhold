@@ -80,7 +80,7 @@ The benchmark uses a local Chrome or Edge installation and writes screenshots an
 
 At 1080p on an Intel Arc 140T, skipping the multisampled depth resolve saved **2.0 ms (16%)** of median GPU time in the Hub and **2.4 ms (21%)** in the Vault while retaining 4× world MSAA; deferring sealed-Vault shadow refreshes while outside the Vault cut Hub draw calls by **27%** (`718 → 523`) and brought Hub GPU time down to **10.4 ms median / 11.5 ms p95**. The 95th-percentile browser frame interval stayed near 17 ms. [Rendering benchmark details](./docs/RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#211-里程碑-1-后续复测)
 
-For in-game comparisons, add `?msaa=2`, `?bloomScale=0.5`, `?floorContactShadows=1`, or `?reflections=0` to the game URL. Cistern water reflections are on by default. The contact-shadow option keeps enemy decals on the floor during animation.
+For in-game comparisons, add `?msaa=2`, `?bloomScale=0.5`, `?floorContactShadows=1`, `?volumetric=0`, `?reflections=0`, `?colorGrade=0`, or `?gi=0` to the game URL. Volumetric light shafts, Cistern planar water reflections, room-aware filmic color grading, and spatially blended per-room indirect lighting (`LightProbe`) are all on by default. The contact-shadow option keeps enemy decals on the floor during animation.
 
 ### Path-tracing demo
 

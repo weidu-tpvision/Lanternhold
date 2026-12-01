@@ -149,9 +149,10 @@ export const SIMULATION = {
 flowchart LR
     Clear["1. renderer.clear()\n清空颜色、深度、模板缓冲"] --> Pass1["2. RenderPass\n将主 scene + 主 camera\n渲染到 HDR 离屏缓冲"]
     Pass1 --> Pass2["3. UnrealBloomPass\n提取亮度 > 1.08 的像素\n做多级高斯模糊并叠加"]
-    Pass2 --> Pass3["4. OutputPass\nACES 色调映射 + sRGB 转换\n输出到主画布"]
-    Pass3 --> ClearDepth["5. renderer.clearDepth()\n仅清空深度缓冲\n保留已画好的背景画面"]
-    ClearDepth --> Viewmodel["6. renderer.render(\nviewmodelScene,\nviewmodelCamera)\n叠画第一人称手臂与步枪"]
+    Pass2 --> Pass3["4. OutputPass\nACES 色调映射 + sRGB 转换"]
+    Pass3 --> Pass4["5. RoomColorGradePass\n分区分离色调 + 柔和暗角\n输出到主画布"]
+    Pass4 --> ClearDepth["6. renderer.clearDepth()\n仅清空深度缓冲\n保留已画好的背景画面"]
+    ClearDepth --> Viewmodel["7. renderer.render(\nviewmodelScene,\nviewmodelCamera)\n叠画第一人称手臂与步枪"]
 ```
 
 对应的核心代码在 `src/Game.ts`（`Game.loop()` 末尾的渲染阶段）：
@@ -190,8 +191,9 @@ if (this.mode !== 'epilogue' && this.mode !== 'won') {
 2. **基础环境光组合**（`src/level/LanternholdLevel.ts` `buildLanternholdLevel()` 光照阶段）：
    - `HemisphereLight(0xa8c2eb, 0x454d66, 0.72)`：模拟天空冷蓝光从上往下照、地面深蓝灰反射光从下往上照，天然拉开模型上下明暗对比。
    - `AmbientLight(0x90a8d4, 0.14)`：极微弱的底光托底。
-3. **分区局部点光源**（`src/level/LanternholdLevel.ts` `addLight()`）：
+3. **分区局部点光源与空间混合间接光（`LightProbe`）**（`src/level/LanternholdLevel.ts` `addLight()`、`src/level/RoomIndirectLight.ts`）：
    - 全关卡按区域氛围布置了十余盏带距离衰减（`distance` + `decay: 1.45`）的 `PointLight`：中央大厅暖黄灯笼、蓄水池冷青光、熔炉橙红火光、金库紫光、室外庭院天光。
+   - 配合单个 `THREE.LightProbe` 在运行期按所在房间平滑混合球谐系数（L0/L1），为墙面和地面补充区域彩色漫反射（GI 近似）。
 
 ### 4.4 阴影生成原理：实时阴影贴图与假接触阴影
 
