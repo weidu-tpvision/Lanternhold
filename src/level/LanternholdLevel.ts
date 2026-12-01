@@ -132,10 +132,20 @@ export interface LanternholdLevelData {
   mara: MaraCellAndGuide;
   enemySpecs: readonly LevelEnemySpec[];
   medkitSpawns: readonly MedkitSpawnSpec[];
+  shadowLights: {
+    hub: THREE.PointLight;
+    vault: THREE.PointLight;
+  };
   stepAtmosphere: (dt: number) => void;
 }
 
-export function buildLanternholdLevel(): LanternholdLevelData {
+export interface LanternholdLevelOptions {
+  /** Whether to place static fake contact-shadow / wall-edge AO decals (disabled during GTAO A/B). */
+  fakeAO?: boolean;
+}
+
+export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): LanternholdLevelData {
+  const enableFakeAO = options.fakeAO ?? true;
   const group = new THREE.Group();
   const colliders: BoxCollider2D[] = [];
 
@@ -267,13 +277,15 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     pGroup.position.set(wall.x, 0, wall.z);
 
     // Soft darkened AO ring where the column meets the floor
-    const baseAO = new THREE.Mesh(
-      new THREE.PlaneGeometry(wall.width * 2.1, wall.depth * 2.1),
-      contactShadowMat,
-    );
-    baseAO.rotation.x = -Math.PI / 2;
-    baseAO.position.y = 0.022;
-    pGroup.add(baseAO);
+    if (enableFakeAO) {
+      const baseAO = new THREE.Mesh(
+        new THREE.PlaneGeometry(wall.width * 2.1, wall.depth * 2.1),
+        contactShadowMat,
+      );
+      baseAO.rotation.x = -Math.PI / 2;
+      baseAO.position.y = 0.022;
+      pGroup.add(baseAO);
+    }
 
     const baseColor = new THREE.Color(wall.color);
     const makeColumnMat = (shade: number) =>
@@ -522,7 +534,8 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     if (instancedStones.instanceColor) {
       instancedStones.instanceColor.needsUpdate = true;
     }
-    instancedStones.castShadow = true;
+    // Solid core wall meshes already cast wall shadows; skip casting from decorative surface stones
+    instancedStones.castShadow = false;
     instancedStones.receiveShadow = true;
     group.add(instancedStones);
   }
@@ -808,29 +821,31 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   }
 
   // Subtle floor-wall Ambient Occlusion strips around the Hub & Vault perimeters
-  const edgeAOMat = new THREE.MeshBasicMaterial({
-    map: edgeAOTex,
-    transparent: true,
-    depthWrite: false,
-  });
-  const addFloorEdgeAO = (x: number, z: number, len: number, rotY: number) => {
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.25), edgeAOMat);
-    strip.rotation.order = 'YXZ';
-    strip.rotation.x = -Math.PI / 2;
-    strip.rotation.y = rotY;
-    strip.position.set(x, 0.02, z);
-    group.add(strip);
-  };
-  // Hub perimeter floor AO
-  addFloorEdgeAO(0, -7.38, 16, 0);
-  addFloorEdgeAO(0, 7.38, 16, Math.PI);
-  addFloorEdgeAO(-7.38, 0, 16, Math.PI / 2);
-  addFloorEdgeAO(7.38, 0, 16, -Math.PI / 2);
-  // Vault perimeter floor AO
-  addFloorEdgeAO(0, -25.38, 16, 0);
-  addFloorEdgeAO(0, -13.62, 16, Math.PI);
-  addFloorEdgeAO(-7.38, -19.5, 13, Math.PI / 2);
-  addFloorEdgeAO(7.38, -19.5, 13, -Math.PI / 2);
+  if (enableFakeAO) {
+    const edgeAOMat = new THREE.MeshBasicMaterial({
+      map: edgeAOTex,
+      transparent: true,
+      depthWrite: false,
+    });
+    const addFloorEdgeAO = (x: number, z: number, len: number, rotY: number) => {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(len, 1.25), edgeAOMat);
+      strip.rotation.order = 'YXZ';
+      strip.rotation.x = -Math.PI / 2;
+      strip.rotation.y = rotY;
+      strip.position.set(x, 0.02, z);
+      group.add(strip);
+    };
+    // Hub perimeter floor AO
+    addFloorEdgeAO(0, -7.38, 16, 0);
+    addFloorEdgeAO(0, 7.38, 16, Math.PI);
+    addFloorEdgeAO(-7.38, 0, 16, Math.PI / 2);
+    addFloorEdgeAO(7.38, 0, 16, -Math.PI / 2);
+    // Vault perimeter floor AO
+    addFloorEdgeAO(0, -25.38, 16, 0);
+    addFloorEdgeAO(0, -13.62, 16, Math.PI);
+    addFloorEdgeAO(-7.38, -19.5, 13, Math.PI / 2);
+    addFloorEdgeAO(7.38, -19.5, 13, -Math.PI / 2);
+  }
   for (const bz of [-22, -16]) {
     const vaultBeam = new THREE.Mesh(new THREE.BoxGeometry(16, 0.36, 0.44), beamMat);
     vaultBeam.position.set(0, WALL_H - 0.18, bz);
@@ -1051,10 +1066,13 @@ export function buildLanternholdLevel(): LanternholdLevelData {
       l.shadow.bias = -0.002;
       l.shadow.normalBias = 0.04;
       l.shadow.radius = 2.5;
+      l.shadow.autoUpdate = false;
+      l.shadow.needsUpdate = true;
     }
     group.add(l);
+    return l;
   };
-  addLight(0xffcb78, 30, 13.5, 0, 3.05, 0, true); // Central lantern
+  const hubShadowLight = addLight(0xffcb78, 30, 13.5, 0, 3.05, 0, true); // Central lantern
   addLight(0xffb866, 9.5, 7.5, -6.5, 2.8, -7.2);
   addLight(0xffb866, 9.5, 7.5, 6.5, 2.8, -7.2);
   addLight(0xaac4eb, 8.5, 15, 0, 2.4, 5.4); // Cool fill across the Hub floor and north wall
@@ -1065,7 +1083,7 @@ export function buildLanternholdLevel(): LanternholdLevelData {
   addLight(0x88d6f1, 26, 17, -10, 2.8, 20.25); // Cistern
   addLight(0xffb477, 27, 15, 11.6, 2.7, 20); // Forge hearth
   addLight(0xffe0a3, 15, 13, 0, 3.1, 20); // Wing connector
-  addLight(0xc792ff, 44, 24, 0, 3.4, -19.5, true); // Vault with soft shadows
+  const vaultShadowLight = addLight(0xc792ff, 44, 24, 0, 3.4, -19.5, true); // Vault with soft shadows
   addLight(0xb3dcef, 14, 14, -18.5, 4.0, 0); // Outdoor victory courtyard
 
   // === BAKED 2D A* NAVGRID (doors excluded so enemies patrol inside rooms cleanly) ===
@@ -1091,6 +1109,10 @@ export function buildLanternholdLevel(): LanternholdLevelData {
     mara,
     enemySpecs: LEVEL_ENEMY_SPECS,
     medkitSpawns: LEVEL_MEDKIT_SPAWNS,
+    shadowLights: {
+      hub: hubShadowLight,
+      vault: vaultShadowLight,
+    },
     stepAtmosphere,
   };
 }

@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --config vite.config.js",
     "test": "vitest run --config vite.config.js",
-    "screenshot": "node scripts/capture-screenshot.mjs"
+    "screenshot": "node scripts/capture-screenshot.mjs",
+    "benchmark:m1": "node scripts/benchmark-milestone1.mjs"
   },
   "dependencies": {
     "three": "^0.174.0"

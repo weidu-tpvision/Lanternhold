@@ -97,6 +97,8 @@ export const SIMULATION = {
 3. **更新 HUD 与 2D 小地图**：将当前状态同步给 DOM HUD 和小地图 Canvas。
 4. **执行 3D 渲染**：无论本帧跑了 0 次、1 次还是 2 次物理步进，每帧只向 GPU 提交一次渲染。
 
+> **进阶注记（高刷屏平滑度）**：当前 `Game.loop()` 只做了固定步长累加，尚未对渲染位姿做状态插值（`alpha = accumulator / fixedStepSeconds`）。这意味着逻辑与物理在任意刷新率下都是确定性的，但在 120Hz/144Hz 显示器上，偶尔会出现 0 次模拟步进的渲染帧，从而带来轻微的 60Hz 移动/视角微抖动。若后续要彻底消除高刷屏微抖动，只需保存上一物理帧的位姿并在渲染前按 `alpha` 线性插值。
+
 ---
 
 ## 3. 核心引擎子系统（与渲染解耦）
@@ -152,7 +154,7 @@ flowchart LR
     ClearDepth --> Viewmodel["6. renderer.render(\nviewmodelScene,\nviewmodelCamera)\n叠画第一人称手臂与步枪"]
 ```
 
-对应的核心代码在 `src/Game.ts` 第 954–959 行：
+对应的核心代码在 `src/Game.ts`（`Game.loop()` 末尾的渲染阶段）：
 
 ```ts
 this.renderer.clear();
@@ -165,11 +167,11 @@ if (this.mode !== 'epilogue' && this.mode !== 'won') {
 
 ### 4.2 WebGLRenderer 初始化与色彩管理
 
-代码位置：`src/Game.ts` 第 67–82 行
+代码位置：`src/Game.ts`（`Game` 构造函数中的 `WebGLRenderer` 与 `Scene` 初始化）
 
 | 配置项 | 本项目取值 | 作用与原理 |
 | :--- | :--- | :--- |
-| `antialias` | `true` | 为默认画布缓冲请求 MSAA。主世界先渲染到 `EffectComposer` 的离屏目标，其采样数默认为 0。世界几何的 MSAA 需要在该目标上单独配置。 [渲染目标采样数](https://threejs.org/docs/pages/RenderTarget.html#samples) |
+| `antialias` | `true`（默认画布）+ `EffectComposer` `samples: 4` | 默认画布与 `EffectComposer` 半浮点离屏目标均开启 4× 硬件 MSAA，使主世界低多边形边缘与第一人称武器同步抗锯齿 [渲染目标采样数](https://threejs.org/docs/pages/RenderTarget.html#samples) |
 | `powerPreference` | `'high-performance'` | 提示浏览器优先使用独立显卡（双显卡笔记本很关键） |
 | `setPixelRatio` | `Math.min(devicePixelRatio, 2)` | 兼容 Retina 高分屏，同时封顶 2x 防止 3x/4x 屏像素量暴增导致帧率暴跌 |
 | `autoClear` | `false` | 关闭自动清屏，才能手动控制“先画主世界 → 清深度 → 叠画武器” |
@@ -182,18 +184,18 @@ if (this.mode !== 'epilogue' && this.mode !== 'won') {
 
 在 3D 渲染中，“画面廉价感”往往来自平淡的光照。本项目完全基于传统**光栅化（Rasterization）**（不包含光线追踪 Ray Tracing），通过多层光源配合环境反射来营造丰富的立体氛围：
 
-1. **程序化环境贴图（IBL - Image-Based Lighting）**（`src/Game.ts` 第 85–91 行）：
+1. **程序化环境贴图（IBL - Image-Based Lighting）**（`src/Game.ts` `Game` 构造函数中的 `PMREMGenerator` 初始化）：
    - 使用 `PMREMGenerator` 将 Three.js 内置的 `RoomEnvironment` 烘焙为预滤波环境反射贴图，赋给 `scene.environment`（强度 `0.16`）和 `viewmodelScene.environment`（强度 `0.20`）。
    - 这样即使在暗处，金属黄铜、水晶和石材也能反射出柔和的环境高光，不会变成死黑。
-2. **基础环境光组合**（`src/level/LanternholdLevel.ts` 第 1034–1035 行）：
+2. **基础环境光组合**（`src/level/LanternholdLevel.ts` `buildLanternholdLevel()` 光照阶段）：
    - `HemisphereLight(0xa8c2eb, 0x454d66, 0.72)`：模拟天空冷蓝光从上往下照、地面深蓝灰反射光从下往上照，天然拉开模型上下明暗对比。
    - `AmbientLight(0x90a8d4, 0.14)`：极微弱的底光托底。
-3. **分区局部点光源**（`src/level/LanternholdLevel.ts` 第 1037–1069 行）：
+3. **分区局部点光源**（`src/level/LanternholdLevel.ts` `addLight()`）：
    - 全关卡按区域氛围布置了十余盏带距离衰减（`distance` + `decay: 1.45`）的 `PointLight`：中央大厅暖黄灯笼、蓄水池冷青光、熔炉橙红火光、金库紫光、室外庭院天光。
 
 ### 4.4 阴影生成原理：实时阴影贴图与假接触阴影
 
-代码位置：`src/Game.ts`（第 75–76 行）、`src/level/LanternholdLevel.ts`（第 270–276 行、第 810–833 行、第 1048–1068 行）、`src/level/ProceduralTextures.ts`（第 177–214 行）
+代码位置：`src/Game.ts`（`Game` 构造函数）、`src/level/LanternholdLevel.ts`（`addSculptedPillar()`、`addFloorEdgeAO()`、`addLight()`）、`src/level/ProceduralTextures.ts`（`createContactShadowTexture()` 与 `createEdgeAOTexture()`）
 
 在没有光线追踪（Ray Tracing）的光栅化引擎里，GPU 渲染一个像素时并不知道“光源和这个点之间有没有其他物体挡住”。为了做出真实且流畅的阴影，本项目结合了**实时阴影贴图（Shadow Mapping）**和**静态假接触阴影（Fake AO / Contact Shadow）**两种经典方案。
 
@@ -223,11 +225,11 @@ flowchart LR
     Atlas --> Compare
 ```
 
-项目中针对点光源阴影做了非常细致的质量与性能调优（`LanternholdLevel.ts` 第 1048–1054 行）：
+项目中针对点光源阴影做了非常细致的质量与性能调优（`LanternholdLevel.ts` 中的 `addLight()`）：
 
 | 参数 | 本项目取值 | 作用与底层原理 |
 | :--- | :--- | :--- |
-| `castShadow` 数量 | **全图仅 2 盏**（中央灯笼 + 金库主灯） | 每盏点光源在更新阴影时绘制六个方向。实际开销取决于各视图中的投影物体、图集分辨率和 GPU，应通过帧时间实测。 [r174 点光源阴影实现](https://github.com/mrdoob/three.js/blob/r174/src/lights/PointLightShadow.js) |
+| `castShadow` 数量与按需更新 | **全图仅 2 盏**（中央灯笼 + 金库主灯），每盏灯开启 `shadow.autoUpdate = false` 按需刷新 | 每盏点光源在更新阴影时绘制六个方向。本项目保持两盏灯的 `castShadow = true`（避免运行期切换触发着色器重编译），关闭装饰墙石（`instancedStones`）的冗余阴影投射，并由 `Game.updateShadowCasting()` 仅在可见房间内有门移动或敌人活动时单独标记 `shadow.needsUpdate = true`，清场后零阴影 Pass 开销 [r174 点光源阴影实现](https://github.com/mrdoob/three.js/blob/r174/src/lights/PointLightShadow.js) |
 | `shadow.mapSize` | `1024 × 1024` | 每个视图的请求尺寸。WebGL 渲染器根据设备允许的最大纹理尺寸限制图集 |
 | `PCFSoftShadowMap` + `shadow.radius` | `2.5` | **百分比渐近滤波（PCF）**：不只查单个深度像素，而是采样周围一圈求平均，消除锯齿感得到柔和半影边缘 |
 | `shadow.bias` | `-0.002` | 深度微偏移，防止因浮点精度误差导致物体自己遮挡自己，产生条纹状的**阴影痤疮（Shadow Acne）** |
@@ -236,8 +238,8 @@ flowchart LR
 #### 2. 静态接触阴影：假环境光遮蔽（Fake AO / Contact Shadow）
 
 实时阴影贴图受限于分辨率，很难在“柱子紧贴地面”或“墙角缝隙”处表现出细腻的暗部过渡，而开启实时屏幕空间环境光遮蔽（SSAO）在 WebGL 上又太耗性能。因此本项目在地面贴了极低成本的**半透明渐变贴片**：
-- **柱底接触阴影**：`createContactShadowTexture()` 用 2D Canvas 绘制径向黑色透明渐变，贴在每根石柱底部 `y = 0.022` 处（`LanternholdLevel.ts` 第 270–276 行）。
-- **墙角地面 AO 条带**：`createEdgeAOTexture()` 绘制线性渐变暗条，沿大厅和金库墙根铺设（`LanternholdLevel.ts` 第 810–833 行）。
+- **柱底接触阴影**：`createContactShadowTexture()` 用 2D Canvas 绘制径向黑色透明渐变，贴在每根石柱底部 `y = 0.022` 处（`LanternholdLevel.ts` `addSculptedPillar()`）。
+- **墙角地面 AO 条带**：`createEdgeAOTexture()` 绘制线性渐变暗条，沿大厅和金库墙根铺设（`LanternholdLevel.ts` `addFloorEdgeAO()`）。
 - **关键材质配置**：`transparent: true` + `depthWrite: false`（关闭深度写入，防止透明贴片错误遮挡其他物体）。
 
 > **概念辨析（给 3D 初学者）**：本项目虽然有 `src/physics/raycast.ts`，但那是用于开枪判定和视线的数学 **Raycasting（射线检测）**，与渲染领域的 **Ray Tracing（光线追踪）** 完全不同；本项目的光照与阴影 100% 由光栅化管线完成。
@@ -246,12 +248,12 @@ flowchart LR
 
 本项目没有加载任何外部 3D 模型文件，所有物体都通过 Three.js 几何体组合与数学变形生成，配合材质的 **`flatShading: true`**（平面着色，同一三角面共享面法线而非插值顶点法线），形成鲜明的绘本风低多边形（Low-Poly）美术风格：
 
-- **手凿地牢石块**（`createDungeonStoneVariant()` in `LanternholdLevel.ts` 第 54–108 行）：
+- **手凿地牢石块**（`createDungeonStoneVariant()` in `LanternholdLevel.ts`）：
   1. 用确定性伪随机数（PRNG）生成略微不规则的 8 边形轮廓 `THREE.Shape`。
   2. 用 `THREE.ExtrudeGeometry` 挤出带倒角（`bevelEnabled: true`）的立体石块。
   3. 直接遍历 `geo.attributes.position` 顶点缓冲区，对前表面顶点施加微小倾斜扰动，再调用 `geo.computeVertexNormals()` 重算法线，使每块石头都像人工凿切的一样反射出不同角度的光。
-- **八角形叠鼓石柱**（`addSculptedPillar()` in `LanternholdLevel.ts` 第 265–335 行）：用 8 边 `CylinderGeometry` 堆叠底座、5 层石鼓、凹槽接缝和柱头，交替微调明暗色调。
-- **第一人称灯笼步枪**（`createLanternRifleViewModel()` in `Player.ts` 第 117 行起）：用自定义倒角截面 `chamferedSection()` 配合 `BoxGeometry`、`CylinderGeometry`、`OctahedronGeometry` 拼出枪身、黄铜箍、木托、水晶能量核以及低多边形袖口与手掌。
+- **八角形叠鼓石柱**（`addSculptedPillar()` in `LanternholdLevel.ts`）：用 8 边 `CylinderGeometry` 堆叠底座、5 层石鼓、凹槽接缝和柱头，交替微调明暗色调。
+- **第一人称灯笼步枪**（`createLanternRifleViewModel()` in `Player.ts`）：用自定义倒角截面 `chamferedSection()` 配合 `BoxGeometry`、`CylinderGeometry`、`OctahedronGeometry` 拼出枪身、黄铜箍、木托、水晶能量核以及低多边形袖口与手掌。
 
 ### 4.6 程序化 PBR 纹理与 Sobel 法线贴图生成
 
@@ -275,7 +277,7 @@ flowchart LR
 
 ### 4.7 GPU 批处理优化：InstancedMesh
 
-代码位置：`src/level/LanternholdLevel.ts` 第 182–204 行、第 504–528 行、第 730–759 行
+代码位置：`src/level/LanternholdLevel.ts`（`InstancedMesh` 墙石、地板石板与熔炉火星构建逻辑）
 
 在 WebGL 中，性能瓶颈往往不是三角形数量，而是 CPU 向 GPU 发送绘制指令的次数（**Draw Calls**）。全关卡墙面上装饰了**上千块**立体凸起的石头，如果每块石头都是一个 `THREE.Mesh`，就会产生上千次 Draw Call，直接拖垮帧率。
 
@@ -287,7 +289,7 @@ flowchart LR
 
 ### 4.8 HDR 后处理管线与亮度阈值泛光（UnrealBloomPass）
 
-代码位置：`src/Game.ts` 第 103–115 行
+代码位置：`src/Game.ts`（`Game` 构造函数中的 `EffectComposer` 管线配置）
 
 如果普通材质也泛光，整个画面会雾蒙蒙发白。本项目的做法是利用 **HDR 亮度阈值** 实现“选择性发光”：
 - **Pass 1：`RenderPass(scene, camera)`** —— 将主场景渲染到支持浮点/半浮点的离屏渲染目标（RenderTarget）中，允许像素颜色亮度超过 `1.0`。
@@ -296,7 +298,7 @@ flowchart LR
 
 ### 4.9 FPS 经典技巧：双场景 Viewmodel 防穿模渲染
 
-代码位置：`src/entities/Player.ts` 第 74–112 行、`src/Game.ts` 第 954–959 行
+代码位置：`src/entities/Player.ts`（`Player` 构造函数中的 `viewmodelScene` 与 `viewmodelCamera`）、`src/Game.ts`（`Game.loop()` 渲染阶段）
 
 **问题**：在第一人称游戏中，玩家手里拿着 1 米长的步枪，当玩家贴着墙面站立时，枪管在 3D 空间里会伸进墙体内部，导致画面上枪被墙“切掉一半”（穿模）。
 
@@ -306,7 +308,8 @@ flowchart LR
    - **第一人称武器层**：`player.viewmodelScene` + `player.viewmodelCamera`（近裁剪面 `near = 0.02`，远裁剪面 `far = 5`，精度极高防止近处 Z-Fighting）。
 2. 为 `viewmodelScene` 单独配置了一套精致的三点打光（半球光 + 主方向光 + 轮廓边缘光 + 武器水晶微光），保证无论玩家走到多暗的角落，手中的步枪始终清晰立体、有材质对比。
 3. 每帧先画完主世界，调用 **`renderer.clearDepth()`** 只清空深度缓冲（Z-Buffer）而不清空颜色缓冲，再渲染 `viewmodelScene`。这样武器永远绘制在主世界像素之上，绝对不会穿墙。
-4. 作为锦上添花，`Player` 还会用射线检测前方墙体距离，计算 `wallTuckOffset` 让贴墙时枪身轻微后缩，增强真实物理反馈。
+4. **渲染路径差异**：由于 `viewmodelScene` 是在 `composer.render()` 之后直接渲染到默认画布缓冲的，它**有意跳过**了主世界的 `UnrealBloomPass`（保证枪身与准星附近始终锐利不发糊），并直接享受画布的硬件 MSAA（而主世界是否抗锯齿则取决于 `EffectComposer` 离屏目标的 `samples` 配置）。
+5. 作为锦上添花，`Player` 还会用射线检测前方墙体距离，计算 `wallTuckOffset` 让贴墙时枪身轻微后缩，增强真实物理反馈。
 
 ### 4.10 视觉特效（VFX）与混合模式
 
@@ -320,7 +323,7 @@ flowchart LR
 
 ### 4.11 WebGL 显存管理与资源回收
 
-代码位置：`src/Game.ts` 第 135–199 行
+代码位置：`src/Game.ts`（`Game.dispose()` 与 `disposeObject3D()`）
 
 JavaScript 的垃圾回收器**不会自动释放 GPU 显存**（`BufferGeometry`、`Material`、`Texture`、`WebGLRenderTarget`）。如果玩家反复点击“重新开始”而不清理，浏览器显存会持续泄漏直至 WebGL Context Lost 崩溃。
 
@@ -336,10 +339,10 @@ JavaScript 的垃圾回收器**不会自动释放 GPU 显存**（`BufferGeometry
 如果你想按“由浅入深”的顺序读透这套代码并动手改造，推荐按以下顺序阅读和实验：
 
 1. **第一步：看懂“最小 3D 场景与主循环”**
-   - 阅读 `src/main.ts` → `src/Game.ts`（第 63–133 行、第 890–961 行）。
+   - 阅读 `src/main.ts` → `src/Game.ts`（`Game` 构造函数与 `Game.loop()`）。
    - *动手练习*：试着调整 `UnrealBloomPass` 的 `strength` 和 `threshold`，或者修改 `FogExp2` 的颜色和浓度，观察画面变化。
 2. **第二步：理解 FPS 相机与双场景防穿模**
-   - 阅读 `src/entities/Player.ts`（第 69–160 行）。
+   - 阅读 `src/entities/Player.ts`（`Player` 构造函数与 `createLanternRifleViewModel()`）。
    - *动手练习*：临时注释掉 `Game.ts` 中的 `this.renderer.clearDepth()`，贴近墙面看看步枪穿模是什么现象。
 3. **第三步：掌握程序化纹理与法线贴图**
    - 阅读 `src/level/ProceduralTextures.ts`。

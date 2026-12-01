@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -11,6 +12,12 @@ import type { InteractTarget } from './entities/Interactables';
 import { Player, type MovementInput } from './entities/Player';
 import type { EncounterId } from './game/Encounter';
 import type { GuardianChargeEvent } from './game/GuardianCharge';
+import {
+  FrameTimeRecorder,
+  parseRenderProfile,
+  type FrameTimeStats,
+  type RenderProfile,
+} from './game/RenderBenchmark';
 import { ClearTimeRecord, RunMetrics } from './game/RunRecap';
 import { RunState, type SealId } from './game/RunState';
 import { loadSettings, saveSettings, type UserSettings } from './game/Settings';
@@ -25,11 +32,34 @@ import { EffectsManager, MedkitPickup, type OrbProjectile } from './vfx/Effects'
 
 const VICTORY_SHOT_SECONDS = 2.2;
 
+export interface LanternholdBenchReport {
+  profile: RenderProfile;
+  viewport: { width: number; height: number; pixelRatio: number };
+  gpu: { vendor: string; renderer: string };
+  renderInfo: { calls: number; triangles: number; lines: number; points: number };
+  frameTime: FrameTimeStats;
+}
+
+export interface LanternholdBenchHandle {
+  getReport: () => LanternholdBenchReport;
+  resetFrameTime: () => void;
+  enterVaultBenchmark: () => void;
+}
+
+declare global {
+  interface Window {
+    __lanternholdBench?: LanternholdBenchHandle;
+  }
+}
+
 export class Game {
   private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly envRenderTarget: THREE.WebGLRenderTarget;
   private readonly composer: EffectComposer;
+  private readonly renderProfile: RenderProfile;
+  private readonly frameTimeRecorder = new FrameTimeRecorder(30, 1200);
+  private readonly pixelRatio: number;
   private readonly scene: THREE.Scene;
   private readonly player: Player;
   private readonly ui: HudAndMenus;
@@ -63,13 +93,15 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.canvas = canvas;
     this.settings = loadSettings();
+    this.renderProfile = parseRenderProfile(window.location.search);
+    this.pixelRatio = this.renderProfile.pixelRatio ?? Math.min(window.devicePixelRatio, 2);
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.autoClear = false;
     this.renderer.shadowMap.enabled = true;
@@ -101,10 +133,38 @@ export class Game {
     this.scene.add(this.player.camera);
 
     // HDR post-processing pipeline for selective emissive bloom (lanterns, torches, bolts, seals)
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const composerTarget =
+      this.renderProfile.msaaSamples > 0
+        ? new THREE.WebGLRenderTarget(
+            Math.max(1, Math.floor(window.innerWidth * this.pixelRatio)),
+            Math.max(1, Math.floor(window.innerHeight * this.pixelRatio)),
+            {
+              type: THREE.HalfFloatType,
+              samples: this.renderProfile.msaaSamples,
+            },
+          )
+        : undefined;
+    this.composer = new EffectComposer(this.renderer, composerTarget);
+    this.composer.setPixelRatio(this.pixelRatio);
     this.composer.setSize(window.innerWidth, window.innerHeight);
     this.composer.addPass(new RenderPass(this.scene, this.player.camera));
+    if (this.renderProfile.gtao) {
+      const gtaoPass = new GTAOPass(
+        this.scene,
+        this.player.camera,
+        Math.max(1, Math.floor(window.innerWidth * this.pixelRatio)),
+        Math.max(1, Math.floor(window.innerHeight * this.pixelRatio)),
+      );
+      gtaoPass.output = GTAOPass.OUTPUT.Default;
+      gtaoPass.updateGtaoMaterial({
+        radius: 0.45,
+        distanceExponent: 1.5,
+        thickness: 1.0,
+        scale: 1.0,
+        samples: 16,
+      });
+      this.composer.addPass(gtaoPass);
+    }
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
       0.22, // subtle bloom strength so lanterns & doors stay rich instead of washed out
@@ -113,6 +173,18 @@ export class Game {
     );
     this.composer.addPass(bloomPass);
     this.composer.addPass(new OutputPass());
+
+    window.__lanternholdBench = {
+      getReport: () => this.getBenchmarkReport(),
+      resetFrameTime: () => this.frameTimeRecorder.reset(),
+      enterVaultBenchmark: () => {
+        this.runState.phase = 'vault_open';
+        this.runState.armVaultCheckpoint();
+        this.rebuildFromVaultCheckpoint();
+        this.mode = 'playing';
+        this.ui.setMode('playing');
+      },
+    };
 
     this.ui = new HudAndMenus(uiRoot, this.settings, {
       onPlay: () => this.startOrResume(),
@@ -150,6 +222,35 @@ export class Game {
     }
     this.composer.dispose();
     this.renderer.dispose();
+    delete window.__lanternholdBench;
+  }
+
+  private getBenchmarkReport(): LanternholdBenchReport {
+    const gl = this.renderer.getContext();
+    const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
+    const vendor = debugExt
+      ? String(gl.getParameter(debugExt.UNMASKED_VENDOR_WEBGL))
+      : String(gl.getParameter(gl.VENDOR));
+    const rendererName = debugExt
+      ? String(gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL))
+      : String(gl.getParameter(gl.RENDERER));
+
+    return {
+      profile: { ...this.renderProfile },
+      viewport: {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        pixelRatio: this.pixelRatio,
+      },
+      gpu: { vendor, renderer: rendererName },
+      renderInfo: {
+        calls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        lines: this.renderer.info.render.lines,
+        points: this.renderer.info.render.points,
+      },
+      frameTime: this.frameTimeRecorder.getStats(),
+    };
   }
 
   private disposeObject3D(root: THREE.Object3D): void {
@@ -225,7 +326,7 @@ export class Game {
     this.escapeSpawned = false;
     this.interactRequested = false;
 
-    this.level = buildLanternholdLevel();
+    this.level = buildLanternholdLevel({ fakeAO: this.renderProfile.fakeAO });
     this.scene.add(this.level.group);
 
     // Pre-register every encounter's enemy IDs (including escape enemies before spawning!)
@@ -256,6 +357,8 @@ export class Game {
 
     this.ui.setCheckpointAvailable(false);
     this.player.reset(this.level.spawn.x, this.level.spawn.z, this.level.spawn.yaw);
+    this.level.shadowLights.hub.shadow.needsUpdate = true;
+    this.level.shadowLights.vault.shadow.needsUpdate = true;
   }
 
   private rebuildFromVaultCheckpoint(): void {
@@ -269,7 +372,7 @@ export class Game {
     this.escapeSpawned = false;
     this.interactRequested = false;
 
-    this.level = buildLanternholdLevel();
+    this.level = buildLanternholdLevel({ fakeAO: this.renderProfile.fakeAO });
     this.scene.add(this.level.group);
 
     // Pre-vault doors open instantly and both seal sockets lit
@@ -301,6 +404,8 @@ export class Game {
       this.level.checkpointSpawn.z,
       this.level.checkpointSpawn.yaw,
     );
+    this.level.shadowLights.hub.shadow.needsUpdate = true;
+    this.level.shadowLights.vault.shadow.needsUpdate = true;
   }
 
   private bindEvents(): void {
@@ -887,11 +992,41 @@ export class Game {
     this.ui.stepEffects(dt);
   }
 
+  private updateShadowCasting(simStepped: boolean): void {
+    if (!simStepped) return;
+
+    const { hub, vault } = this.level.shadowLights;
+    const { doors } = this.level;
+    const hubVisible = this.player.z > -13 && this.player.z < 18;
+    const vaultVisible = this.player.z < -4 || doors.vault.opened;
+
+    let refreshHub =
+      hubVisible && (doors.cisternEntry.isMoving || doors.forgeEntry.isMoving || doors.vault.isMoving);
+    let refreshVault = vaultVisible && (doors.vault.isMoving || doors.service.isMoving);
+
+    for (const enemy of this.enemies) {
+      if (enemy.removed) continue;
+      if (hubVisible && !refreshHub && Math.hypot(enemy.x, enemy.z) <= 14.5) {
+        refreshHub = true;
+      }
+      if (vaultVisible && !refreshVault && Math.hypot(enemy.x, enemy.z + 19.5) <= 22) {
+        refreshVault = true;
+      }
+      if ((!hubVisible || refreshHub) && (!vaultVisible || refreshVault)) break;
+    }
+
+    if (refreshHub) hub.shadow.needsUpdate = true;
+    if (refreshVault) vault.shadow.needsUpdate = true;
+  }
+
   private loop(timestamp: number): void {
-    const rawDt = (timestamp - this.lastTimestamp) / 1000;
+    const rawDeltaMs = timestamp - this.lastTimestamp;
+    this.frameTimeRecorder.record(rawDeltaMs);
+    const rawDt = rawDeltaMs / 1000;
     this.lastTimestamp = timestamp;
     const clampedDt = Math.min(Math.max(rawDt, 0), SIMULATION.maxFrameDeltaSeconds);
 
+    let simStepped = false;
     if (this.mode === 'playing') {
       this.advanceRunClock(timestamp);
       this.accumulator += clampedDt;
@@ -899,6 +1034,7 @@ export class Game {
       while (this.accumulator >= SIMULATION.fixedStepSeconds && this.mode === 'playing') {
         this.stepSimulation(SIMULATION.fixedStepSeconds, input);
         this.accumulator -= SIMULATION.fixedStepSeconds;
+        simStepped = true;
       }
 
       const looked = this.findLookedAtInteractable();
@@ -951,6 +1087,7 @@ export class Game {
       }
     }
 
+    this.updateShadowCasting(simStepped);
     this.renderer.clear();
     this.composer.render();
     if (this.mode !== 'epilogue' && this.mode !== 'won') {

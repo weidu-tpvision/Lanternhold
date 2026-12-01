@@ -149,6 +149,10 @@ export class DoorGate {
     return this.isOpen;
   }
 
+  public get isMoving(): boolean {
+    return Math.abs(this.openProgress - (this.isOpen ? 1 : 0)) >= 0.001;
+  }
+
   public setOpen(open: boolean, instant = false): void {
     this.isOpen = open;
     this.collider.active = !open;
