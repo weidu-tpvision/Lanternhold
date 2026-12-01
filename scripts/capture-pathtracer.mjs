@@ -8,7 +8,7 @@ const ROOT_DIR = path.resolve(import.meta.dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const OUT_DIR = path.join(ROOT_DIR, 'benchmark-results', 'pathtracer');
 const VIEWPORT = { width: 1280, height: 720 };
-const TARGET_SAMPLES = Number(process.argv[2] || 48);
+const TARGET_SAMPLES = Number(process.argv[2] ?? 48);
 const CDP_PORT = Number(process.env.CDP_PORT || 9360);
 
 const BROWSER_CANDIDATES = [
@@ -86,12 +86,19 @@ function createCdpClient(wsUrl) {
     let nextId = 1;
     const pending = new Map();
     ws.addEventListener('open', () => {
-      const send = (method, params = {}) =>
-        new Promise((res, rej) => {
-          const id = nextId++;
+      const send = (method, params = {}, timeoutMs = 15000) => {
+        let id;
+        let timer;
+        return new Promise((res, rej) => {
+          id = nextId++;
           pending.set(id, { res, rej });
+          timer = setTimeout(() => rej(new Error(`Timed out waiting for CDP ${method}`)), timeoutMs);
           ws.send(JSON.stringify({ id, method, params }));
+        }).finally(() => {
+          clearTimeout(timer);
+          pending.delete(id);
         });
+      };
       resolve({ ws, send });
     });
     ws.addEventListener('message', (ev) => {
@@ -123,12 +130,15 @@ async function captureShot(browserPath, port, view, mode, cdpPort) {
   if (process.platform === 'win32') {
     launchArgs.push('--use-gl=angle', '--use-angle=d3d11');
   }
-  launchArgs.push(pageUrl);
+  launchArgs.push('about:blank');
 
   const browser = spawn(browserPath, launchArgs, { stdio: 'ignore', windowsHide: true });
+  let ws;
   try {
-    const wsUrl = await waitForCdp(cdpPort, pageUrl);
-    const { ws, send } = await createCdpClient(wsUrl);
+    const wsUrl = await waitForCdp(cdpPort, 'about:blank');
+    const client = await createCdpClient(wsUrl);
+    ws = client.ws;
+    const { send } = client;
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', {
@@ -137,30 +147,41 @@ async function captureShot(browserPath, port, view, mode, cdpPort) {
       deviceScaleFactor: 1,
       mobile: false,
     });
+    await send('Page.navigate', { url: pageUrl });
 
     const deadline = Date.now() + 90000;
     let status = null;
+    let completed = false;
     while (Date.now() < deadline) {
       const res = await send('Runtime.evaluate', {
         returnByValue: true,
         expression: 'window.__pathtracerStatus || null',
-      });
+      }, Math.max(1, deadline - Date.now()));
       status = res.result?.value ?? null;
-      if (status?.ready) {
-        if (mode === 'raster' || status.samples >= TARGET_SAMPLES) break;
+      if (status?.ready && status.view === view && status.mode === mode &&
+        (mode === 'raster' || status.samples >= TARGET_SAMPLES)) {
+        completed = true;
+        break;
       }
       await new Promise((r) => setTimeout(r, 250));
+    }
+
+    if (!completed) {
+      throw new Error(
+        `Timed out capturing ${view}-${mode} (target: ${TARGET_SAMPLES} samples). ` +
+        `Last status: ${JSON.stringify(status)}`,
+      );
     }
 
     const shot = await send('Page.captureScreenshot', { format: 'png' });
     const outPath = path.join(OUT_DIR, `${view}-${mode}.png`);
     fs.writeFileSync(outPath, Buffer.from(shot.data, 'base64'));
     console.log(
-      `${view}-${mode}: ${status?.samples ?? 0}/${TARGET_SAMPLES} samples | ${status?.elapsedMs ?? 0} ms | ${status?.width}x${status?.height} | ${status?.gpuRenderer}`,
+      `${view}-${mode}: ${status.samples}/${TARGET_SAMPLES} samples | ${status.elapsedMs} ms | ${status.width}x${status.height} | ${status.gpuRenderer}`,
     );
-    ws.close();
     return { view, mode, ...status };
   } finally {
+    ws?.close();
     browser.kill();
     await new Promise((r) => setTimeout(r, 250));
     try {
@@ -172,6 +193,9 @@ async function captureShot(browserPath, port, view, mode, cdpPort) {
 }
 
 async function main() {
+  if (!Number.isSafeInteger(TARGET_SAMPLES) || TARGET_SAMPLES < 1) {
+    throw new Error('Sample count must be a positive integer.');
+  }
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const browserPath = findBrowser();
   const { server, port } = await startServer();

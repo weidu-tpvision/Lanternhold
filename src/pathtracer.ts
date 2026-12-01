@@ -51,7 +51,10 @@ declare global {
 const params = new URLSearchParams(window.location.search);
 let currentView: ViewId = params.get('view') === 'cistern' ? 'cistern' : 'hub';
 let currentMode: RenderMode = params.get('mode') === 'raster' ? 'raster' : 'pathtrace';
-const targetSamples = Math.max(1, Number(params.get('samples') || 64));
+const requestedSamples = Number(params.get('samples'));
+const targetSamples = Number.isSafeInteger(requestedSamples) && requestedSamples > 0
+  ? requestedSamples
+  : 64;
 const renderScale = Math.min(1, Math.max(0.25, Number(params.get('scale') || 1)));
 const bounces = Math.max(1, Math.min(8, Number(params.get('bounces') || 4)));
 
@@ -154,6 +157,9 @@ pathTracer.multipleImportanceSampling = true;
 pathTracer.filterGlossyFactor = 0.5;
 pathTracer.renderScale = renderScale;
 pathTracer.tiles.set(2, 2);
+// Present the first complete sample before a one-sample render stops.
+pathTracer.minSamples = 1;
+pathTracer.fadeDuration = 0;
 
 let startTime = performance.now();
 let ready = false;

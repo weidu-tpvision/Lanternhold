@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import { Game } from '../../src/Game';
 import { Prowler } from '../../src/entities/Enemy';
 import { Player } from '../../src/entities/Player';
 import { DEFAULT_SETTINGS } from '../../src/game/Settings';
@@ -14,6 +15,57 @@ vi.mock('../../src/level/ProceduralTextures', async () => {
 });
 
 describe('Render pose interpolation', () => {
+  it('keeps the scripted camera when a fixed step enters the epilogue', () => {
+    const player = new Player(16 / 9, 75);
+    const victoryPosition = new THREE.Vector3(-21.1, 1.74, 0.05);
+    const victoryTarget = new THREE.Vector3(-16.8, 1.39, 0);
+    const game = Object.assign(Object.create(Game.prototype), {
+      mode: 'playing',
+      accumulator: 0,
+      lastTimestamp: 0,
+      player,
+      settings: DEFAULT_SETTINGS,
+      enemies: [],
+      orbs: [],
+      medkits: [],
+      runState: { activatedSeals: new Set(), getObjectiveText: () => '' },
+      level: {
+        doors: Object.fromEntries(
+          ['cisternEntry', 'forgeEntry', 'vault', 'service', 'exit'].map((id) => [id, {}]),
+        ),
+        seals: { blue: {}, amber: {} },
+        mara: { getPosition: () => ({ x: 0, z: 0 }) },
+        shadowLights: { hub: {}, vault: {} },
+        updateWaterReflections: vi.fn(),
+      },
+      advanceRunClock: vi.fn(),
+      readMovementInput: vi.fn(),
+      findLookedAtInteractable: () => null,
+      updateShadowCasting: vi.fn(),
+      ui: { updateHud: vi.fn(), updateMinimap: vi.fn() },
+      renderer: { clear: vi.fn() },
+      composer: { render: vi.fn() },
+    });
+    game.stepSimulation = () => {
+      game.mode = 'epilogue';
+      player.camera.position.copy(victoryPosition);
+      player.camera.lookAt(victoryTarget);
+    };
+
+    vi.stubGlobal('window', { requestAnimationFrame: vi.fn() });
+    try {
+      game.loop(20);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(game.composer.render).toHaveBeenCalledOnce();
+    expect(player.camera.position).toEqual(victoryPosition);
+    const expectedDirection = victoryTarget.clone().sub(victoryPosition).normalize();
+    expect(player.camera.getWorldDirection(new THREE.Vector3()).distanceTo(expectedDirection))
+      .toBeLessThan(1e-10);
+  });
+
   it('interpolates Player camera position between previous and current simulation steps', () => {
     const player = new Player(16 / 9, 75, 0, 0, 0);
     player.step(

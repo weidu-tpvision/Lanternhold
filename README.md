@@ -73,13 +73,20 @@ npm run build       # Build static production bundle to dist/
 npm run preview     # Preview the production bundle locally
 npm run screenshot -- assets/hub-gameplay.png  # Refresh the README capture after building
 npm run benchmark:m1 # Compare 1920x1080 Hub and Vault rendering profiles
+npm run capture:pathtracer -- 48 # Capture fixed-camera raster and path-traced views after building
 ```
 
 The benchmark uses a local Chrome or Edge installation and writes screenshots and repeated frame-time results to `benchmark-results/milestone1-followup/`. To compare two profiles, run `npm run benchmark:m1 -- --trials=2 msaa msaa2` after building.
 
 At 1080p on an Intel Arc 140T, skipping the multisampled depth resolve saved **2.0 ms (16%)** of median GPU time in the Hub and **2.4 ms (21%)** in the Vault while retaining 4× world MSAA; deferring sealed-Vault shadow refreshes while outside the Vault cut Hub draw calls by **27%** (`718 → 523`) and brought Hub GPU time down to **10.4 ms median / 11.5 ms p95**. The 95th-percentile browser frame interval stayed near 17 ms. [Rendering benchmark details](./docs/RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#211-里程碑-1-后续复测)
 
-For in-game comparisons, add `?msaa=2`, `?bloomScale=0.5`, or `?floorContactShadows=1` to the game URL. The contact-shadow option keeps enemy decals on the floor during animation.
+For in-game comparisons, add `?msaa=2`, `?bloomScale=0.5`, `?floorContactShadows=1`, or `?reflections=0` to the game URL. Cistern water reflections are on by default. The contact-shadow option keeps enemy decals on the floor during animation.
+
+### Path-tracing demo
+
+Open `/pathtracer.html` on the dev or preview server to switch between raster and path-traced renders from fixed Hub and Cistern cameras. Try `/pathtracer.html?view=cistern&samples=1` to see the first complete path-traced sample. The demo defaults to 64 samples.
+
+After building, `npm run capture:pathtracer -- 48` uses local Chrome or Edge to write screenshots and a timing report to `benchmark-results/pathtracer/`. The sample count must be a positive integer and defaults to 48. If a view fails to become ready or reach its target within 90 seconds, the command exits with an error before saving that screenshot or writing a new report. [Rendering experiment details](./docs/RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#4-固定机位路径追踪实验)
 
 ### Deploy Anywhere
 
@@ -137,5 +144,5 @@ Running `npm run build` outputs a self-contained static bundle in `dist/` (using
 
 ## Architecture Notes
 
-- **Fixed-timestep simulation:** Game logic runs on a deterministic 60 Hz accumulator with clamped frame deltas so movement and timers stay consistent across monitor refresh rates and tab switches.
+- **Fixed-timestep simulation.** Game logic runs at 60 Hz with clamped frame deltas. During gameplay, the renderer interpolates camera movement, enemy poses, and projectiles between simulation ticks. The epilogue keeps its scripted courtyard camera.
 - **Engine-agnostic core:** Balance constants, settings, and collision/gameplay logic are kept decoupled from Three.js rendering and DOM code so the game stays easy to test and cleanly supports a potential future upgrade to **Godot 4**.

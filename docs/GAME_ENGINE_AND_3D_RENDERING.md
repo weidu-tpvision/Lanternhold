@@ -97,7 +97,7 @@ export const SIMULATION = {
 3. **更新 HUD 与 2D 小地图**：将当前状态同步给 DOM HUD 和小地图 Canvas。
 4. **执行 3D 渲染**：无论本帧跑了 0 次、1 次还是 2 次物理步进，每帧只向 GPU 提交一次渲染。
 
-> **高刷屏平滑度（已落地状态插值）**：在 `while` 固定步长模拟结束后，`Game.loop()` 计算 `alpha = accumulator / fixedStepSeconds`，并在渲染前对玩家相机/武器晃动（保持鼠标视角 `yaw`/`pitch` 零延迟实时生效）、敌人位姿与最短弧朝向以及能量球弹丸执行线性插值（`applyRenderInterpolation(alpha)`），彻底消除 120Hz/144Hz 显示器上的 60Hz 微抖动，同时保持 60Hz 物理与射线判定的完全确定性。
+> **高刷屏位姿插值。** 固定步模拟结束后，`Game.loop()` 确认模式仍为 `playing`，再用 `alpha = accumulator / fixedStepSeconds` 插值玩家相机位移与武器晃动、敌人位姿与最短弧朝向，以及能量球弹丸位置。鼠标视角 `yaw`/`pitch` 仍即时响应。如果本帧通关，`triggerVictory()` 设置的庭院镜头会一直保留到胜利回顾。
 
 ---
 
@@ -182,7 +182,7 @@ if (this.mode !== 'epilogue' && this.mode !== 'won') {
 
 ### 4.3 光照系统与环境反射（IBL）
 
-在 3D 渲染中，“画面廉价感”往往来自平淡的光照。本项目完全基于传统**光栅化（Rasterization）**（不包含光线追踪 Ray Tracing），通过多层光源配合环境反射来营造丰富的立体氛围：
+实时游戏使用**光栅化（Rasterization）**，通过多层光源和环境反射营造立体感。固定机位路径追踪实验可通过独立页面体验。 [路径追踪实验](./RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#4-固定机位路径追踪实验)
 
 1. **程序化环境贴图（IBL - Image-Based Lighting）**（`src/Game.ts` `Game` 构造函数中的 `PMREMGenerator` 初始化）：
    - 使用 `PMREMGenerator` 将 Three.js 内置的 `RoomEnvironment` 烘焙为预滤波环境反射贴图，赋给 `scene.environment`（强度 `0.16`）和 `viewmodelScene.environment`（强度 `0.20`）。

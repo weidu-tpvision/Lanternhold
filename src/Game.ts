@@ -1155,17 +1155,19 @@ export class Game {
         exitOpen: this.runState.exitOpen,
       });
 
-      const renderAlpha = Math.max(0, Math.min(1, this.accumulator / SIMULATION.fixedStepSeconds));
-      this.player.applyRenderInterpolation(
-        renderAlpha,
-        this.settings.motionEffects,
-        this.settings.cameraShake,
-      );
-      for (const enemy of this.enemies) {
-        enemy.applyRenderInterpolation(renderAlpha);
-      }
-      for (const orb of this.orbs) {
-        orb.applyRenderInterpolation(renderAlpha);
+      if (this.mode === 'playing') {
+        const renderAlpha = Math.max(0, Math.min(1, this.accumulator / SIMULATION.fixedStepSeconds));
+        this.player.applyRenderInterpolation(
+          renderAlpha,
+          this.settings.motionEffects,
+          this.settings.cameraShake,
+        );
+        for (const enemy of this.enemies) {
+          enemy.applyRenderInterpolation(renderAlpha);
+        }
+        for (const orb of this.orbs) {
+          orb.applyRenderInterpolation(renderAlpha);
+        }
       }
     } else {
       this.accumulator = 0;

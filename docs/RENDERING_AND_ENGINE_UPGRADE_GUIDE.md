@@ -74,7 +74,7 @@ Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗
 1. **蓄水池局部平面反射（`Reflector`）**：在 [src/level/LanternholdLevel.ts](../src/level/LanternholdLevel.ts) 的蓄水池水潭下方加入 `512×512` `Reflector` 平面反射层，上方叠加半透明青色水面与动态涟漪环，可清晰倒映蓄水池石墙、发光蓝色封印水晶与头顶体积光束。
    - **零全局开销设计**：`updateWaterReflections(playerX, playerZ)` 仅在玩家进入或接近蓄水池侧翼（`z > 6.5 && x < 3.0`）时启用反射 Pass，大厅、熔炉与金库场景保持零额外渲染开销；`Game.disposeObject3D()` 显式调用 `reflector.dispose()` 释放内部 `WebGLRenderTarget`。
    - 支持通过 `?reflections=0|1`（默认开启）进行 A/B 切换。
-2. **高刷屏渲染位姿插值（`alpha = accumulator / fixedStepSeconds`）**：在 [src/Game.ts](../src/Game.ts)、[src/entities/Player.ts](../src/entities/Player.ts)、[src/entities/Enemy.ts](../src/entities/Enemy.ts) 与 [src/vfx/Effects.ts](../src/vfx/Effects.ts) 中实现上一物理步到当前物理步的线性插值（含敌人最短弧偏航插值，玩家鼠标转向保持零延迟实时响应），消除 120Hz/144Hz 屏幕上的 60Hz 微抖动。
+2. **高刷屏渲染位姿插值。** 模拟步结束后，游戏仍处于 `playing` 模式时才使用 `alpha = accumulator / fixedStepSeconds` 插值相邻模拟步的位姿。敌人朝向按最短弧插值，鼠标视角即时响应。通关当帧进入 `epilogue` 后，庭院镜头由结局脚本控制。 [游戏循环](../src/Game.ts)
 
 ### 2.4 后续画质实验
 
@@ -115,6 +115,7 @@ Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗
 **光栅化**是“把三角形拍扁到屏幕再近似算光影”，而**光线追踪（Ray Tracing） / 路径追踪（Path Tracing）**是从相机反向发射光线，模拟真实物理的**多次弹射、反射、折射、软阴影与全局光照（Global Illumination）**。
 
 - **已完成固定机位实验（`S3`）**：新增独立页面 [pathtracer.html](../pathtracer.html) / [src/pathtracer.ts](../src/pathtracer.ts) 与自动对比脚本 [scripts/capture-pathtracer.mjs](../scripts/capture-pathtracer.mjs)（`npm run capture:pathtracer`），验证版本组合为 **`three@0.174.0` + `three-gpu-pathtracer@0.0.23` + `three-mesh-bvh@0.8.0`**，可在同一固定 Hub / Cistern 机位一键切换 **WebGL 2 光栅化** 与 **4 弹射路径追踪（MIS）**。
+  - **采样与截图。** 页面默认累积 64 个样本。设置 `?samples=1` 可在首个完整样本显示后停止采样。构建后运行 `npm run capture:pathtracer -- 48`，使用本机 Chrome 或 Edge 将截图和耗时报告保存到 `benchmark-results/pathtracer/`。脚本默认采集 48 个样本，样本数须为正整数。若页面在 90 秒内未就绪或未达到采样目标，脚本退出并返回错误，当前截图与本次报告均不会写入。
   - **Intel Arc 140T（16 GB）、无头 Edge、1280 × 720、48 采样实测收敛耗时**：**Hub 44.2 s**、**Cistern 35.2 s**。路径追踪准确呈现了灯笼青铜骨架的真实几何投影、蓄水池石池阴影与蓝色封印的物理镜面倒影，同时也直观验证了无降噪器时 48 spp 仍有明显蒙特卡洛噪点。
 - **实时玩法评估**：相机移动或场景更新会重置渐进采样。只有在移动中验证清晰度、延时和战斗帧时间后，才考虑把路径追踪纳入实时玩法。 [路径追踪 API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)
 - **为什么浏览器还不能直接调用硬件 RT Core？**
