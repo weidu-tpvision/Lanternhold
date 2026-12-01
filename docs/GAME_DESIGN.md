@@ -124,6 +124,8 @@ The first level needs one weapon, two enemy behaviors, one guardian variant, one
 
 During playtests, record run time, where players hesitate or backtrack, and which encounters cause repeated retries. Ask what players thought opened each gate. If an encounter feels too intense, increase warning time, widen the fighting space, or stagger enemy attacks.
 
+For rendering changes, compare a fixed Hub combat view and a repeatable Vault fight on the existing WebGL 2 build. Use a fixed 1080p output and render scale, record median and 95th-percentile frame times, and check enemy silhouettes, attack cues, and landmark lighting in motion. The first experiment compares GTAO with the existing contact shadows. See the [rendering upgrade guide](./RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#21-下一项里程碑).
+
 ## 5. Agreed decisions
 
 1. **Engine & platform (v1):** Browser-based **Three.js + TypeScript + Vite** (desktop keyboard + mouse with Pointer Lock) so the game runs anywhere via a standard web browser with no engine install.

@@ -1,6 +1,6 @@
 # 游戏引擎与 3D 渲染进阶升级指南（从 WebGL 光栅化到 RTX 3070 光线追踪）
 
-本文档承接 [GAME_ENGINE_AND_3D_RENDERING.md](./GAME_ENGINE_AND_3D_RENDERING.md)，系统梳理如何把当前 `maze_runner`（Three.js / WebGL 2 纯程序化光栅化）的**游戏引擎**与 **3D 渲染管线**一步步升级到现代 3A 级画质，并专门结合你的 **NVIDIA RTX 3070** 显卡，介绍硬件光线追踪与 AI 神经渲染的演进方向。
+本文档承接 [GAME_ENGINE_AND_3D_RENDERING.md](./GAME_ENGINE_AND_3D_RENDERING.md)。Lanternhold 的下一项渲染里程碑是在现有 Three.js / WebGL 2 管线中验证一项可测量的画面改进，同时保留低多边形绘本风格、区域灯光辨识度和战斗提示的可读性。WebGPU、路径追踪和原生引擎各有独立的实验目标。
 
 ---
 
@@ -8,42 +8,48 @@
 
 ```mermaid
 flowchart LR
-    S0["当前基线\nThree.js + WebGL 2\n基础光栅化 / PCF阴影 / Bloom"] --> S1["阶段一：WebGL 2 画质进阶\nSSAO / SSR / 体积光 / LUT调色"]
-    S1 --> S2["阶段二：现代 Web 引擎升级\nWebGPU + Compute Shader\nBVH / 多线程物理"]
-    S2 --> S3["阶段三：路径追踪尝鲜\nthree-gpu-pathtracer\n实时离线级全局光照"]
-    S3 --> S4["阶段四：原生引擎释放 RTX 3070\nUE5 / Unity / DX12 / Vulkan\n硬件光追 + DLSS 光线重建"]
+    S0["当前基线\nThree.js + WebGL 2"] --> S1["下一项里程碑\n画面与帧时间基线 + 单独验证 GTAO"]
+    S1 -.-> S2["WebGPU 原型\n验证渲染管线与性能收益"]
+    S0 -.-> S3["路径追踪实验\n固定相机截图"]
+    S0 -.-> S4["原生移植决策\n基于游戏需求评估 Godot 4"]
 ```
 
 ---
 
-## 2. 阶段一：留在现有 Three.js / WebGL 2 就能立刻提升的渲染效果
+## 2. Lanternhold 的 WebGL 2 画质计划
 
-不需要更换引擎，只需要在 `src/Game.ts` 的 `EffectComposer` 后处理管线和材质/光照系统中叠加以下现代光栅化技术，画面质感就能上一个大台阶：
+### 2.1 下一项里程碑
+
+1. **记录基线。** 用现有的 [Hub 战斗截图脚本](../scripts/capture-screenshot.mjs) 做同机位画面对比，再录制一段可重复的金库战斗路线。先在 Intel Arc 140T 上用生产构建测量，固定 1920 × 1080 输出和渲染比例（首轮用 1×），记录浏览器、GPU、驱动、预热后的帧时间中位数和第 95 百分位数，并以现有的 60 FPS（约 16.7 ms/帧）为目标。在 RTX 3070 上复测时记录相同条件。截图脚本用于画面对比，帧时间用正常的浏览器渲染循环测量。
+2. **单独比较 GTAO。** 把 `GTAOPass` 加在 `RenderPass` 之后、泛光之前，保留原管线作为可切换的基线。在 GTAO 方案中关闭对应的柱脚和墙根 AO 贴片。固定相机、曝光和光照做 A/B 对比，检查接触阴影、敌人轮廓、门和攻击预警在静止及移动时的表现。当前版本的 GTAO 默认额外渲染场景的法线和深度，须测量整帧开销。 [GTAOPass 文档](https://threejs.org/docs/pages/GTAOPass.html)
+3. **按结果决定是否保留。** 画面改善、战斗提示清晰且金库战斗仍满足帧时间目标时，再决定是否启用。若 GPU 超预算，先测大厅和金库的两个点光源阴影，每盏灯涉及六个方向的阴影视图。若 GTAO 收益有限，下一轮优先微调各房间的灯光，或单独试验蓄水池水面的平面反射。
+
+### 2.2 后续画质实验
 
 | 升级项 | 解决什么痛点 | 核心原理 | 在本项目中的落地方式 |
 | :--- | :--- | :--- | :--- |
-| **SSAO / GTAO**（屏幕空间环境光遮蔽） | 替代目前的假 AO 平面贴片，让所有石块缝隙、敌人脚底、门框凹槽自动产生细腻暗部 | 利用深度缓冲与法线缓冲，采样周围像素估算每个点的被遮挡程度 | 引入 `three/examples/jsm/postprocessing/GTAOPass.js` 插入 `RenderPass` 之后 |
-| **SSR**（屏幕空间反射） | 目前蓄水池水面和黄铜武器只能反射静态 `RoomEnvironment`，缺乏真实倒影 | 在屏幕深度缓冲上做步进射线追踪（Screen-Space Raymarching），反射屏幕内可见物体 | 引入 `SSRPass` 或 `postprocessing` 库的 SSR 效果，针对低粗糙度材质生效 |
+| **SSR**（屏幕空间反射） | 为世界中的反光表面补充倒影 | 在屏幕深度缓冲上做步进射线追踪，反射当前帧中可见的物体 | 若蓄水池的局部反射试验表明还有更广泛的需求，再评估 `SSRPass`。步枪在世界后处理结束后单独绘制 |
 | **体积光（Volumetric Light / God Rays）** | 让中央大厅灯笼、熔炉火光和室外庭院门口出现“丁达尔光束” | 沿相机视线步进采样阴影贴图，累加空气散射光强，或使用轻量级光照圆锥体 Shader | 自定义片元着色器 Pass 或半透明噪声光柱 |
-| **高级后处理与调色** | 增强电影级氛围与画面统一感 | **Color Grading（LUT 3D 色彩查找表）**、**Vignette（暗角）**、**Film Grain（胶片颗粒）**、**SMAA/TAA 抗锯齿** | 在 `OutputPass` 前挂载对应 ShaderPass（推荐使用性能更好的 `pmndrs/postprocessing` 合并 Pass） |
-| **间接光（GI 近似）** | 目前只有直接光 + 统一环境光，彩色光（如蓄水池青光、熔炉红光）不会弹射染亮附近石墙 | 使用 **Light Probes（光照探针）** 或 **Baked Lightmaps（烘焙光照贴图）** 预计算静态间接弹射光 | 在各房间中心放置 `THREE.LightProbe` 采样球谐函数（SH） |
+| **调色与抗锯齿** | 统一房间调色并减轻移动时的边缘闪烁 | 分别试验 LUT 调色、世界渲染目标的 MSAA 或屏幕空间抗锯齿 | 每轮只改一项。根据效果所需的色彩空间确定与 `OutputPass` 的顺序，并检查世界和武器的亮度 |
+| **间接光（GI 近似）** | 为现场灯光补充房间局部的色彩反射 | 烘焙静态光照贴图，或按房间显式选择和混合探针 | Three.js r174 的 WebGL 渲染器把场景中的 `LightProbe` 系数合并为全局漫反射光照。房间内摆放探针需要配合显式的空间混合。 [r174 源码](https://github.com/mrdoob/three.js/blob/r174/src/renderers/webgl/WebGLLights.js) |
 | **几何细节与材质升级** | 摆脱纯几何拼接，走向精细 PBR | 引入 **glTF / GLB** 模型（支持 Draco 压缩）、**Parallax Occlusion Mapping（视差遮蔽贴图）** 让平面砖墙拥有真实凹凸深度 | 使用 `GLTFLoader` 加载资产，扩展 `MeshStandardMaterial` |
 
 ---
 
-## 3. 阶段二：游戏引擎架构与 WebGPU 升级
+## 3. WebGPU 原型与按需引擎升级
 
-当场景规模从“单个地牢”扩大到“大型开放关卡”或需要成千上万动态粒子/敌人时，引擎底层需要同步升级：
+当性能分析确认渲染提交、粒子计算或其他具体需求超出现有管线的能力时，再评估对应的后端或引擎改动。
 
 ### 3.1 渲染后端升级：WebGL 2 → WebGPU
-- **为什么升级**：WebGL 基于老旧的 OpenGL ES，驱动层开销大且**不支持通用计算着色器（Compute Shader）**；**WebGPU** 对应现代底层 API（Vulkan / DirectX 12 / Metal），能大幅降低 CPU Draw Call 开销。
+- **原型目标**：WebGPU 提供通用计算着色器，可验证粒子计算或渲染提交的收益。用同一场景测量 CPU 与 GPU 开销，判断这些能力是否值得迁移。
 - **Three.js 路径**：迁移到 `WebGPURenderer` 与 **TSL（Three.js Shading Language）** 节点着色器。
+- **原型的通过条件**：按选定的 Three.js 版本迁移 `EffectComposer` 管线，检查 Bloom、色调映射、雾、透明特效和清深度后叠画的武器。验证目标浏览器上的初始化与 WebGL 回退，对比同一路线的帧时间和画面。 [Three.js WebGPU 后处理文档](https://threejs.org/manual/pages/webgpu-postprocessing.html)
 - **解锁新能力**：用 **Compute Shader** 把百万级粒子模拟、群聚 AI、GPU 视锥剔除（GPU Frustum Culling）直接放到 GPU 上并行跑。
 
 ### 3.2 引擎核心子系统升级
 1. **空间划分加速（Spatial Partitioning）**：
    - 目前碰撞和射线检测是遍历所有 `colliders` 数组（复杂度 $O(N)$）。
-   - 升级为 **BVH（层次包围盒，如 `three-mesh-bvh`）** 或 **空间哈希网格（Spatial Hash Grid）**，复杂度降至 $O(\log N)$，可支持复杂 3D 地形、楼梯、多层建筑与精准网格碰撞。
+   - 当碰撞查询成为热点时，先给现有 AABB 加空间哈希或包围盒索引，测量代表性场景的候选数量。需要三角网格射线求交时，可以单独评估 `three-mesh-bvh`。
 2. **完整 3D 物理引擎与骨骼动画**：
    - 当需要斜坡、跳跃、布娃娃（Ragdoll）或可破坏箱子时，接入基于 WebAssembly 的 **Rapier3D** 或 **Jolt Physics**。
    - 角色动作从代码驱动的简单旋转升级为 **Skeletal Animation（骨骼蒙皮动画）+ 动画状态机/混合树**。
@@ -53,19 +59,20 @@ flowchart LR
 
 ---
 
-## 4. 阶段三：迈向真实光影——光线追踪与路径追踪
+## 4. 固定机位路径追踪实验
 
 **光栅化**是“把三角形拍扁到屏幕再近似算光影”，而**光线追踪（Ray Tracing） / 路径追踪（Path Tracing）**是从相机反向发射光线，模拟真实物理的**多次弹射、反射、折射、软阴影与全局光照（Global Illumination）**。
 
-- **Web 端就能体验路径追踪**：
-  - 使用开源库 **`three-gpu-pathtracer`**，可以直接把你现有的 Three.js 场景（甚至就是 `maze_runner` 的低多边形地牢！）切换为 GPU 实时路径追踪渲染。
-  - 在 RTX 3070 上，配合渐进式采样或实时降噪，低多边形场景也能呈现像《我的世界 RTX》或皮克斯动画一样的物理级光影与漫反射色彩溢出（Color Bleeding）。
+- **先做固定机位实验**：在独立演示中冻结场景，选一个大厅或蓄水池机位，用 `three-gpu-pathtracer` 对比同机位的光栅化截图，记录分辨率、采样数和收敛时间。项目的锁文件固定在 Three.js r174，上游当前版本要求更新的 Three.js。先确认原型的版本组合和实例化几何、材质、灯光的呈现。 [上游发布说明](https://github.com/gkjohnson/three-gpu-pathtracer/releases)
+- **实时玩法评估**：相机移动或场景更新会重置渐进采样。只有在移动中验证清晰度、延时和战斗帧时间后，才考虑把路径追踪纳入实时玩法。 [路径追踪 API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)
 - **为什么浏览器还不能直接调用硬件 RT Core？**
   - 目前浏览器标准（WebGL / WebGPU v1）尚未开放底层硬件光线追踪 API（DXR / Vulkan RT），所以 Web 端路径追踪是用 Compute/Fragment Shader 在通用着色器核心上“软跑” BVH 求交；要彻底释放 RTX 3070 的专用光追硬件，就需要进入原生桌面引擎。
 
 ---
 
-## 5. 阶段四：彻底释放你的 RTX 3070（硬件光追 + AI 神经渲染）
+## 5. 原生图形实验（硬件光追与 AI 渲染）
+
+Lanternhold 的原生移植方向以 [游戏设计文档](./GAME_DESIGN.md#future-upgrade-path-godot-4) 中的 Godot 4 决策为准。UE5、Unity、Vulkan 和 DX12 可各自用于图形实验。只有明确了游戏所需的能力和移植成本，才重新评估项目的引擎选型。
 
 你手头的 **NVIDIA RTX 3070（Ampere 架构）** 是一张非常适合学习现代实时渲染和光线追踪的显卡，它具备三类核心硬件单元和软件生态：
 
@@ -94,18 +101,14 @@ flowchart LR
 
 ### 6.1 你现有两台设备的显卡分工
 
-经本机实测，你当前笔记本搭载的是 **Intel Arc 140T GPU（16GB 共享显存，Arrow Lake-H 平台 Xe-LPG+ 架构高性能核显）**，并非传统弱核显。它与你台式机/另一台设备上的 **NVIDIA RTX 3070** 可以完美互补：
+用 Intel Arc 140T 笔记本建立 WebGL 基线，再用 RTX 3070 复测并探索更高开销的图形效果。
 
-| 对比维度 | 本机笔记本：Intel Arc 140T（16GB 核显） | 台式机：NVIDIA RTX 3070（独显） |
+| 实验 | Intel Arc 140T | NVIDIA RTX 3070 |
 | :--- | :--- | :--- |
-| **WebGL 2 / WebGPU（阶段一、二）** | **原生流畅运行**（现代浏览器开箱即用，无需额外装软件） | **原生流畅运行** |
-| **Web 端路径追踪（阶段三）** | **可运行**（低分辨率下可交互预览，收敛稍慢） | **流畅运行**（高分辨率快速收敛） |
-| **硬件光线追踪（阶段四）** | **支持**（内置硬件 RT Units，支持 DXR / Vulkan RT） | **强力支持**（第 2 代 RT Core，桌面级算力） |
-| **AI 超分辨率与神经渲染** | **支持 Intel XeSS**（内置 XMX 矩阵引擎）；**不支持** NVIDIA 专属的 DLSS / RTX Remix | **完整支持 DLSS Super Resolution & DLSS 3.5 光线重建**、RTX Remix、NRD |
-| **现代光栅化特性** | 完整支持 DX12 Ultimate（Mesh Shaders、VRS） | 完整支持 DX12 Ultimate（Mesh Shaders、VRS） |
-| **推荐定位** | 日常开发、学习 WebGL / WebGPU / Shader、跑轻量级 Vulkan/DX12 光追练习 | 高画质重度路径追踪、UE5 Lumen 硬件光追、体验 DLSS 3.5 与 RTX Remix |
-
-> **开箱即用说明**：前三个阶段基于公开的 Web 标准（WebGL 2.0 / WebGPU）与 Three.js，现代浏览器（Chrome / Edge）和当前显卡驱动已完整支持，**不需要额外安装专有驱动或闭源工具**；原生阶段使用开源的 Vulkan SDK 或免费商业引擎即可直接调用硬件光追。
+| **WebGL 2** | 建立 1080p 基线并测试 GTAO 成本 | 同条件复测 |
+| **WebGPU 原型** | 验证目标浏览器和驱动的初始化与回退 | 在相同场景比较两种后端 |
+| **路径追踪** | 从低分辨率固定机位测起 | 对比采样数、分辨率和收敛时间 |
+| **原生图形** | 查询当前驱动实际暴露的 DXR 或 Vulkan 特性 | 评估硬件光追和 DLSS 实验的画面与性能 |
 
 ### 6.2 底层图形 API 选型：Vulkan vs. DirectX 12
 
@@ -119,18 +122,5 @@ flowchart LR
 | **生态与调试工具** | RenderDoc、Khronos 官方文档与开源教程生态庞大 | RenderDoc + 微软官方 PIX（Windows 下调试体验极佳） |
 
 **选型建议**：
-- **首选 Vulkan**：跨平台且和 WebGPU 理念最接近，学会一次就能通吃桌面端、移动端与现代 Web 图形学。
-- **次选 DirectX 12**：如果明确只做 Windows / Xbox 游戏开发，或者想深度结合微软 PIX 调试器与部分首发 DX12 的 NVIDIA 特性，DX12 也是顶级选择。
-
----
-
-## 7. 给你的实操进阶建议（按投入产出比排序）
-
-1. **本周就能在 `maze_runner` 上动手**：
-   - 给 `EffectComposer` 加上 `GTAOPass`（真环境光遮蔽）和自定义 Color Grading，肉眼对比升级前后的地牢立体感。
-   - 尝试用 `three-gpu-pathtracer` 渲染一帧当前的 `LanternholdLevel`，亲眼看看低多边形模型在真实路径追踪下的震撼效果。
-2. **中期进阶（Web 端天花板）**：
-   - 学习 Three.js 的 `WebGPURenderer` 和基础 **GLSL / WGSL 着色器编程**（推荐《The Book of Shaders》），亲手写一个水面波纹或体积光 Shader。
-3. **长期进阶（发挥 RTX 3070 全部实力）**：
-   - **偏向做完整游戏**：下载 **Unreal Engine 5**，打开 **Lumen（硬件光线追踪模式）+ Nanite + DLSS 插件**，直观体验现代商业引擎如何调度你的 RT Core 和 Tensor Core。
-   - **偏向钻研图形学底层**：学习 **Ray Tracing in One Weekend**（用 C++ 写一个几百行的 CPU 路径追踪器彻底吃透光追数学），随后进阶 **Vulkan / DirectX 12（DXR）** 亲手调用 RTX 3070 的硬件光追管线。
+  - **首选 Vulkan**：跨平台且和 WebGPU 理念最接近，学会一次就能通吃桌面端、移动端与现代 Web 图形学。
+  - **次选 DirectX 12**：如果明确只做 Windows / Xbox 游戏开发，或者想深度结合微软 PIX 调试器与部分首发 DX12 的 NVIDIA 特性，DX12 也是顶级选择。

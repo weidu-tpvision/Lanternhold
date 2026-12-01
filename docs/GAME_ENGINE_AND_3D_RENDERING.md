@@ -23,7 +23,7 @@
    - [4.5 全程序化几何建模（Procedural Geometry）](#45-全程序化几何建模procedural-geometry)
    - [4.6 程序化 PBR 纹理与 Sobel 法线贴图生成](#46-程序化-pbr-纹理与-sobel-法线贴图生成)
    - [4.7 GPU 批处理优化：InstancedMesh](#47-gpu-批处理优化instancedmesh)
-   - [4.8 HDR 后处理管线与选择性泛光（UnrealBloomPass）](#48-hdr-后处理管线与选择性泛光unrealbloompass)
+   - [4.8 HDR 后处理管线与亮度阈值泛光（UnrealBloomPass）](#48-hdr-后处理管线与亮度阈值泛光unrealbloompass)
    - [4.9 FPS 经典技巧：双场景 Viewmodel 防穿模渲染](#49-fps-经典技巧双场景-viewmodel-防穿模渲染)
    - [4.10 视觉特效（VFX）与混合模式](#410-视觉特效vfx与混合模式)
    - [4.11 WebGL 显存管理与资源回收](#411-webgl-显存管理与资源回收)
@@ -169,7 +169,7 @@ if (this.mode !== 'epilogue' && this.mode !== 'won') {
 
 | 配置项 | 本项目取值 | 作用与原理 |
 | :--- | :--- | :--- |
-| `antialias` | `true` | 开启硬件 MSAA 抗锯齿，平滑低多边形边缘锯齿 |
+| `antialias` | `true` | 为默认画布缓冲请求 MSAA。主世界先渲染到 `EffectComposer` 的离屏目标，其采样数默认为 0。世界几何的 MSAA 需要在该目标上单独配置。 [渲染目标采样数](https://threejs.org/docs/pages/RenderTarget.html#samples) |
 | `powerPreference` | `'high-performance'` | 提示浏览器优先使用独立显卡（双显卡笔记本很关键） |
 | `setPixelRatio` | `Math.min(devicePixelRatio, 2)` | 兼容 Retina 高分屏，同时封顶 2x 防止 3x/4x 屏像素量暴增导致帧率暴跌 |
 | `autoClear` | `false` | 关闭自动清屏，才能手动控制“先画主世界 → 清深度 → 叠画武器” |
@@ -211,24 +211,24 @@ this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 flowchart LR
     subgraph Pass1 ["阶段一：光源视角深度 Pass（Shadow Pass）"]
         L["点光源（中央灯笼 / 金库主灯）\n向 ±X, ±Y, ±Z 6个方向渲染"] --> Cast["所有 castShadow = true 的物体\n（墙体、石柱、木梁等）"]
-        Cast --> CubeMap["写入 1024×1024 CubeMap\n只记录离光源最近的深度值"]
+        Cast --> Atlas["将六个视图写入 2D 阴影图集\n每个视图的目标尺寸为 1024×1024"]
     end
 
     subgraph Pass2 ["阶段二：玩家相机主渲染 Pass（Main Pass）"]
-        Cam["渲染 receiveShadow = true 的像素\n（地面、墙面、石柱）"] --> Compare["把像素转到光源空间\n比较 实际距离 vs CubeMap深度"]
+        Cam["渲染 receiveShadow = true 的像素\n（地面、墙面、石柱）"] --> Compare["在图集中采样\n比较实际距离与记录的深度"]
         Compare -->|"实际距离 > 记录深度"| Shadow["判定被遮挡 → 落入阴影\nPCF 采样周围像素柔化边缘"]
         Compare -->|"实际距离 ≤ 记录深度"| Lit["未被遮挡 → 正常受光照亮"]
     end
 
-    CubeMap --> Compare
+    Atlas --> Compare
 ```
 
 项目中针对点光源阴影做了非常细致的质量与性能调优（`LanternholdLevel.ts` 第 1048–1054 行）：
 
 | 参数 | 本项目取值 | 作用与底层原理 |
 | :--- | :--- | :--- |
-| `castShadow` 数量 | **全图仅 2 盏**（中央灯笼 + 金库主灯） | 点光源需要每帧渲染 **6 面 CubeMap**（成本是平行光的 6 倍），因此只给核心大空间主灯开阴影，其余十几盏辅助灯仅照亮不投射阴影 |
-| `shadow.mapSize` | `1024 × 1024` | 平衡阴影边缘清晰度与显存/填充率开销 |
+| `castShadow` 数量 | **全图仅 2 盏**（中央灯笼 + 金库主灯） | 每盏点光源在更新阴影时绘制六个方向。实际开销取决于各视图中的投影物体、图集分辨率和 GPU，应通过帧时间实测。 [r174 点光源阴影实现](https://github.com/mrdoob/three.js/blob/r174/src/lights/PointLightShadow.js) |
+| `shadow.mapSize` | `1024 × 1024` | 每个视图的请求尺寸。WebGL 渲染器根据设备允许的最大纹理尺寸限制图集 |
 | `PCFSoftShadowMap` + `shadow.radius` | `2.5` | **百分比渐近滤波（PCF）**：不只查单个深度像素，而是采样周围一圈求平均，消除锯齿感得到柔和半影边缘 |
 | `shadow.bias` | `-0.002` | 深度微偏移，防止因浮点精度误差导致物体自己遮挡自己，产生条纹状的**阴影痤疮（Shadow Acne）** |
 | `shadow.normalBias` | `0.04` | 沿表面法线方向微偏移采样点，进一步消除斜角墙面与石块接缝处的自阴影瑕疵 |
@@ -285,13 +285,13 @@ flowchart LR
 3. 为 4 种变体各创建一个 `InstancedMesh`，通过 `setMatrixAt(i, matrix)` 和 `setColorAt(i, color)` 一次性上传给 GPU。
 4. **效果**：上千块形态各异、角度微倾、明暗有别的 3D 墙石，最终只需 **4 次 Draw Call** 就能全部绘制完成！大厅地板石板（`hubSlabs`）和熔炉飘升的火星（`forgeSparks`）也采用了同样的实例化机制。
 
-### 4.8 HDR 后处理管线与选择性泛光（UnrealBloomPass）
+### 4.8 HDR 后处理管线与亮度阈值泛光（UnrealBloomPass）
 
 代码位置：`src/Game.ts` 第 103–115 行
 
 如果普通材质也泛光，整个画面会雾蒙蒙发白。本项目的做法是利用 **HDR 亮度阈值** 实现“选择性发光”：
 - **Pass 1：`RenderPass(scene, camera)`** —— 将主场景渲染到支持浮点/半浮点的离屏渲染目标（RenderTarget）中，允许像素颜色亮度超过 `1.0`。
-- **Pass 2：`UnrealBloomPass(resolution, strength: 0.22, radius: 0.42, threshold: 1.08)`** —— **关键在于 `threshold = 1.08`**。普通受光照的石墙、地板颜色值都在 `0.0 ~ 1.0` 之间，完全不会触发 Bloom；只有我们刻意把 `emissiveIntensity > 1.08`（如灯笼 `1.25`、壁炉火把 `1.4`、敌人能量球 `1.6`）或把 `MeshBasicMaterial` 颜色乘以 `> 1.08` 的物体，才会产生柔和的辉光光晕。
+- **Pass 2 的 `UnrealBloomPass`** 使用 `strength: 0.22`、`radius: 0.42` 和 `threshold: 1.08`。它按色调映射前的线性 HDR 像素亮度筛选泛光，因此结果取决于颜色、光照、材质和混合。调试时用画面对比确认发光物体与明亮反射的表现。 [r174 亮度高通着色器](https://github.com/mrdoob/three.js/blob/r174/examples/jsm/shaders/LuminosityHighPassShader.js)
 - **Pass 3：`OutputPass()`** —— 负责最终的 ACES 色调映射和线性空间到 sRGB 屏幕色彩空间的转换。
 
 ### 4.9 FPS 经典技巧：双场景 Viewmodel 防穿模渲染
@@ -313,7 +313,7 @@ flowchart LR
 代码位置：`src/vfx/Effects.ts`
 
 - **能量光束（Bolt Tracer）**：在枪口与命中点之间计算中点 `mid` 和四元数朝向 `Quaternion.setFromUnitVectors((0,1,0), dir)`，放置两层嵌套圆柱体：
-  - 内核：`MeshBasicMaterial`，颜色 `0xffd044` 乘以 `1.45`（主动突破 Bloom 阈值 `1.08` 触发泛光）。
+  - 内核使用 `MeshBasicMaterial`，颜色 `0xffd044` 乘以 `1.45` 提高线性亮度。
   - 外晕：`THREE.AdditiveBlending`（加法混合，颜色叠加变亮模拟发光气体）+ `depthWrite: false`。
 - **命中星芒与火花**：在命中点生成 5 个交叉旋转的拉长八面体构成 3D 星芒闪光，同时发射带重力下坠和衰减缩放的菱形火花粒子。
 - **几何体复用**：所有特效共享预先创建好的 `sparkGeo`、`boltCoreGeo`、`boltHaloGeo`、`orbGeo`，避免每次开火重新分配 GPU 顶点缓冲区。
