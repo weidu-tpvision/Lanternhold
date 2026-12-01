@@ -194,6 +194,7 @@ if (this.mode !== 'epilogue' && this.mode !== 'won') {
 3. **分区局部点光源与空间混合间接光（`LightProbe`）**（`src/level/LanternholdLevel.ts` `addLight()`、`src/level/RoomIndirectLight.ts`）：
    - 全关卡按区域氛围布置了十余盏带距离衰减（`distance` + `decay: 1.45`）的 `PointLight`：中央大厅暖黄灯笼、蓄水池冷青光、熔炉橙红火光、金库紫光、室外庭院天光。
    - 配合单个 `THREE.LightProbe` 在运行期按所在房间平滑混合球谐系数（L0/L1），为墙面和地面补充区域彩色漫反射（GI 近似）。
+   - 间接光和后处理共用相机位置分区。庭院分区限于出口外侧（`x < -14.5`、`|z| ≤ 3`），蓄水池西缘继续使用 Cistern 配色。
 
 ### 4.4 阴影生成原理：实时阴影贴图与假接触阴影
 

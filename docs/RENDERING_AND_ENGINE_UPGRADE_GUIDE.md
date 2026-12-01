@@ -81,14 +81,17 @@ Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗
 
 1. **分区电影调色（[src/vfx/ColorGradePass.ts](../src/vfx/ColorGradePass.ts)）**：作为轻量 `ShaderPass` 放置在 `OutputPass` 之后（作用于 ACES 色调映射 + sRGB 编码后的 `[0, 1]` 显示色彩空间），根据玩家所在区域（[src/level/RoomZones.ts](../src/level/RoomZones.ts)：Hub、Cistern、Forge、Vault、Courtyard）平滑过渡暗部/高光分离色调、微调对比度与饱和度，并叠加柔和暗角。由于第一人称步枪在 `composer.render()` 之后单独清深度绘制，武器亮度与锐度完全不受暗角或色调偏移影响。支持 `?colorGrade=0|1`。
 2. **分区空间混合间接光（[src/level/RoomIndirectLight.ts](../src/level/RoomIndirectLight.ts)）**：鉴于 Three.js r174 会把场景中多个 `LightProbe` 全局叠加，本项目在场景中仅保留**单个 `THREE.LightProbe`**（强度 `0.28`），在 `Game.loop()` 中按相机位置显式平滑插值 9 阶球谐系数（L0/L1 天花板、地面与墙面彩色漫反射），在出生点与金库存档点恢复时即时对齐（`snap = true`）。支持 `?gi=0|1`。
-3. **Intel Arc 140T（16 GB）两轮 A/B 复测**（`npm run benchmark:m1 -- --trials=2 msaa m4-off`，无头 Edge，1920 × 1080，1× 渲染比例）：
+
+调色着色器直接使用十六进制配色的 sRGB 分量作为乘数，与 `OutputPass` 的显示编码一致。`LightProbe` 配色在线性 sRGB 空间参与光照计算。两种效果使用同一套分区，庭院限制在出口外侧（`x < -14.5`、`|z| ≤ 3`），蓄水池西缘保持 Cistern 配色。
+
+3. **Intel Arc 140T（16 GB）修正后的两轮 A/B 复测**（`npm run benchmark:m1 -- --trials=2 msaa m4-off`，无头 Edge，1920 × 1080，1× 渲染比例）。表中 p50 和 p95 分别取两轮的平均值，增量按舍入前的数值计算。
 
 | 场景 | 关闭 M4（`m4-off`） | 开启 M4（默认 `msaa`） | GPU 耗时增量（p50 / p95） |
 | --- | ---: | ---: | ---: |
-| Hub（p50 / p95） | 10.41 ms / 11.45 ms | 11.62 ms / 12.87 ms | +1.21 ms / +1.42 ms |
-| Vault（p50 / p95） | 8.82 ms / 10.12 ms | 10.18 ms / 12.10 ms | +1.36 ms / +1.98 ms |
+| Hub（p50 / p95） | 10.42 ms / 11.57 ms | 11.77 ms / 13.34 ms | +1.35 ms / +1.77 ms |
+| Vault（p50 / p95） | 8.99 ms / 11.51 ms | 10.34 ms / 12.21 ms | +1.35 ms / +0.71 ms |
 
-整帧 GPU 耗时仍稳居 16.67 ms 预算之内，浏览器帧间隔 p95 保持约 17.0 ms。至此，Lanternhold 的经典 WebGL 2 核心画质路线（M1–M4）已全部收官，后续进阶重点转向 WebGPU 原型（`S2`）或 RTX 3070 原生图形实验（`S4`）。
+各轮整帧 GPU 耗时 p95 低于 16.67 ms，个别帧超过预算。浏览器帧间隔 p95 为 16.8–17.0 ms。Vault 的 p95 在两轮之间波动较大，表中增量反映两种效果合计的整帧差异。至此，Lanternhold 的经典 WebGL 2 核心画质路线（M1–M4）已全部收官，后续进阶重点转向 WebGPU 原型（`S2`）或 RTX 3070 原生图形实验（`S4`）。
 
 ### 2.5 可选延伸实验（WebGL 2）
 

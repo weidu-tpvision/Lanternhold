@@ -48,12 +48,17 @@ const ROOM_GRADE_CONFIGS: Record<RoomZoneId, RoomGradeConfig> = {
   },
 };
 
+// Keep the encoded RGB components for the display-referred shader uniforms.
+function setDisplayTint(color: THREE.Color, hex: number): THREE.Color {
+  return color.setHex(hex, THREE.LinearSRGBColorSpace);
+}
+
 export const COLOR_GRADE_SHADER = {
   name: 'LanternholdColorGradeShader',
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    uShadowTint: { value: new THREE.Color(ROOM_GRADE_CONFIGS.hub.shadowTint) },
-    uHighlightTint: { value: new THREE.Color(ROOM_GRADE_CONFIGS.hub.highlightTint) },
+    uShadowTint: { value: setDisplayTint(new THREE.Color(), ROOM_GRADE_CONFIGS.hub.shadowTint) },
+    uHighlightTint: { value: setDisplayTint(new THREE.Color(), ROOM_GRADE_CONFIGS.hub.highlightTint) },
     uContrast: { value: ROOM_GRADE_CONFIGS.hub.contrast },
     uSaturation: { value: ROOM_GRADE_CONFIGS.hub.saturation },
     uVignette: { value: ROOM_GRADE_CONFIGS.hub.vignette },
@@ -124,8 +129,8 @@ export class RoomColorGradePass extends ShaderPass {
     const cfg = ROOM_GRADE_CONFIGS[targetZone];
     const blend = snap ? 1 : 1 - Math.exp(-Math.max(0, dt) * 4.0);
 
-    this.targetShadow.setHex(cfg.shadowTint);
-    this.targetHighlight.setHex(cfg.highlightTint);
+    setDisplayTint(this.targetShadow, cfg.shadowTint);
+    setDisplayTint(this.targetHighlight, cfg.highlightTint);
 
     const shadowUniform = this.uniforms.uShadowTint.value as THREE.Color;
     const highlightUniform = this.uniforms.uHighlightTint.value as THREE.Color;
