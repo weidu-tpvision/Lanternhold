@@ -73,6 +73,7 @@ export abstract class Enemy {
   protected readonly baseAccentEmissive: number;
 
   public readonly radius: number;
+  protected readonly baseScale: number;
   protected readonly hurtboxRadius: number;
   protected readonly hurtboxHeight: number;
   protected readonly zone?: EnemyZoneBounds;
@@ -102,6 +103,7 @@ export abstract class Enemy {
     bodyColor: number;
     accentColor: number;
     accentEmissive: number;
+    baseScale?: number;
     zone?: EnemyZoneBounds;
     patrolPoints?: Vec2XZ[];
   }) {
@@ -113,6 +115,7 @@ export abstract class Enemy {
     this.maxHealth = params.maxHealth;
     this.stars = params.stars;
     this.radius = params.collisionRadius;
+    this.baseScale = params.baseScale ?? 1;
     this.hurtboxRadius = params.hurtboxRadius;
     this.hurtboxHeight = params.hurtboxHeight;
     this.zone = params.zone;
@@ -212,7 +215,7 @@ export abstract class Enemy {
       this.visualRoot.rotation.x = progress * Math.PI * 2;
       this.visualRoot.position.y = Math.sin(progress * Math.PI) * 0.85;
       const s = Math.max(0.01, 1 - Math.max(0, (progress - 0.65) / 0.35));
-      this.visualRoot.scale.setScalar(s);
+      this.visualRoot.scale.setScalar(this.baseScale * s);
 
       if (progress >= 1) {
         this.removed = true;
@@ -338,6 +341,7 @@ export class Prowler extends Enemy {
       bodyColor: 0x5c4678,
       accentColor: 0xffd147,
       accentEmissive: 0xffa61a,
+      baseScale: scale,
       zone: options.zone,
       patrolPoints: options.patrolPoints,
     });

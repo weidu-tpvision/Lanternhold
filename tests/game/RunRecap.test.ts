@@ -19,6 +19,24 @@ describe('Run recap', () => {
     expect(formatClearTime(615)).toBe('1:01.5');
   });
 
+  it('snapshots and restores metrics at the Vault checkpoint', () => {
+    const metrics = new RunMetrics();
+    expect(metrics.restoreCheckpoint()).toBe(false);
+
+    metrics.step(42.3);
+    metrics.recordDamage(15);
+    metrics.saveCheckpoint();
+
+    // Damage and weak-point hits from a failed Vault attempt should roll back.
+    metrics.step(18.5);
+    metrics.recordDamage(85);
+    metrics.recordWeakPointHit();
+    metrics.recordWeakPointHit();
+
+    expect(metrics.restoreCheckpoint()).toBe(true);
+    expect(metrics.summarize()).toEqual({ clearTimeTenths: 423, damageTaken: 15, weakPointHits: 0 });
+  });
+
   it('loads the fastest clear across sessions and saves only faster times', () => {
     const stored = new Map<string, string>([['lanternhold_best_clear_tenths_v1', '1000']]);
     const setItem = vi.fn((key: string, value: string) => stored.set(key, value));

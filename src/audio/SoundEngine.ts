@@ -4,6 +4,7 @@
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private volume = 0.7;
 
   public setVolume(vol: number): void {
@@ -22,6 +23,29 @@ export class SoundEngine {
         // Ignore autoplay resume errors
       });
     }
+  }
+
+  public dispose(): void {
+    this.noiseBuffer = null;
+    if (this.ctx) {
+      this.ctx.close().catch(() => {
+        // Ignore close errors if context is already closed
+      });
+      this.ctx = null;
+    }
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (!this.noiseBuffer) {
+      const sampleRate = ctx.sampleRate;
+      const buffer = ctx.createBuffer(1, sampleRate, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleRate; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.noiseBuffer = buffer;
+    }
+    return this.noiseBuffer;
   }
 
   private playTone(
@@ -54,16 +78,9 @@ export class SoundEngine {
 
   private playNoise(duration: number, gainPeak: number, filterFreq: number): void {
     if (!this.ctx || this.volume <= 0.001) return;
-    const sampleRate = this.ctx.sampleRate;
-    const bufferSize = Math.floor(sampleRate * duration);
-    const buffer = this.ctx.createBuffer(1, bufferSize, sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
     const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = this.getNoiseBuffer(this.ctx);
+    noise.loop = true;
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
@@ -79,6 +96,7 @@ export class SoundEngine {
     filter.connect(gain);
     gain.connect(this.ctx.destination);
     noise.start(now);
+    noise.stop(now + duration + 0.01);
   }
 
   public playRifleShot(): void {

@@ -17,6 +17,7 @@ export class RunMetrics {
   private seconds = 0;
   private damage = 0;
   private weakPointHits = 0;
+  private checkpoint: { seconds: number; damage: number; weakPointHits: number } | null = null;
 
   public step(dt: number): void {
     this.seconds += dt;
@@ -28,6 +29,22 @@ export class RunMetrics {
 
   public recordWeakPointHit(): void {
     this.weakPointHits++;
+  }
+
+  public saveCheckpoint(): void {
+    this.checkpoint = {
+      seconds: this.seconds,
+      damage: this.damage,
+      weakPointHits: this.weakPointHits,
+    };
+  }
+
+  public restoreCheckpoint(): boolean {
+    if (!this.checkpoint) return false;
+    this.seconds = this.checkpoint.seconds;
+    this.damage = this.checkpoint.damage;
+    this.weakPointHits = this.checkpoint.weakPointHits;
+    return true;
   }
 
   public summarize(): RunSummary {

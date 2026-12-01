@@ -32,6 +32,9 @@ export class Minimap {
   public readonly container: HTMLDivElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly dpr: number;
+  private staticLayer: HTMLCanvasElement | null = null;
+  private cachedWalls: readonly BoxCollider2D[] | null = null;
   private visible = true;
 
   constructor() {
@@ -45,9 +48,9 @@ export class Minimap {
     `;
 
     this.canvas = document.createElement('canvas');
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = CSS_W * dpr;
-    this.canvas.height = CSS_H * dpr;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.canvas.width = CSS_W * this.dpr;
+    this.canvas.height = CSS_H * this.dpr;
     this.canvas.style.width = `${CSS_W}px`;
     this.canvas.style.height = `${CSS_H}px`;
     this.container.appendChild(this.canvas);
@@ -56,7 +59,7 @@ export class Minimap {
     if (!ctx) {
       throw new Error('Could not acquire 2D context for minimap.');
     }
-    ctx.scale(dpr, dpr);
+    ctx.scale(this.dpr, this.dpr);
     this.ctx = ctx;
   }
 
@@ -86,37 +89,83 @@ export class Minimap {
     return pad + t * (CSS_H - pad * 2);
   }
 
-  public render(data: MinimapData): void {
-    if (!this.visible) return;
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, CSS_W, CSS_H);
+  private drawRoomTint(
+    ctx: CanvasRenderingContext2D,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+    fill: string,
+  ): void {
+    const x1 = this.toCanvasX(minX);
+    const y1 = this.toCanvasY(minZ);
+    const x2 = this.toCanvasX(maxX);
+    const y2 = this.toCanvasY(maxZ);
+    ctx.fillStyle = fill;
+    ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+  }
 
-    // Subtle room tint backdrops
-    const drawRoomTint = (minX: number, maxX: number, minZ: number, maxZ: number, fill: string) => {
-      const x1 = this.toCanvasX(minX);
-      const y1 = this.toCanvasY(minZ);
-      const x2 = this.toCanvasX(maxX);
-      const y2 = this.toCanvasY(maxZ);
-      ctx.fillStyle = fill;
-      ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
-    };
+  private ensureStaticLayer(walls: readonly BoxCollider2D[]): HTMLCanvasElement | null {
+    if (this.staticLayer && this.cachedWalls === walls) {
+      return this.staticLayer;
+    }
+    const offscreen = document.createElement('canvas');
+    offscreen.width = CSS_W * this.dpr;
+    offscreen.height = CSS_H * this.dpr;
+    const octx = offscreen.getContext('2d');
+    if (!octx) return null;
+    octx.scale(this.dpr, this.dpr);
 
-    drawRoomTint(-8, 8, -8, 8, 'rgba(255, 184, 77, 0.10)'); // Hub
-    drawRoomTint(-16, -3.5, 14, 26, 'rgba(79, 195, 247, 0.14)'); // Cistern
-    drawRoomTint(3.5, 16, 14, 26, 'rgba(255, 140, 66, 0.14)'); // Forge
-    drawRoomTint(-8, 8, -26, -13, 'rgba(199, 146, 255, 0.14)'); // Vault
-    drawRoomTint(-22, -14.5, -2.5, 2.5, data.exitOpen ? 'rgba(116, 227, 154, 0.25)' : 'rgba(116, 227, 154, 0.08)'); // Exit
+    this.drawRoomTint(octx, -8, 8, -8, 8, 'rgba(255, 184, 77, 0.10)'); // Hub
+    this.drawRoomTint(octx, -16, -3.5, 14, 26, 'rgba(79, 195, 247, 0.14)'); // Cistern
+    this.drawRoomTint(octx, 3.5, 16, 14, 26, 'rgba(255, 140, 66, 0.14)'); // Forge
+    this.drawRoomTint(octx, -8, 8, -26, -13, 'rgba(199, 146, 255, 0.14)'); // Vault
 
     // Static walls
-    ctx.fillStyle = 'rgba(170, 182, 206, 0.58)';
-    for (const w of data.walls) {
+    octx.fillStyle = 'rgba(170, 182, 206, 0.58)';
+    for (const w of walls) {
       if (w.id?.startsWith('door-') || w.id?.startsWith('seal-') || w.id === 'mara-cell') continue;
       const x1 = this.toCanvasX(w.minX);
       const y1 = this.toCanvasY(w.minZ);
       const x2 = this.toCanvasX(w.maxX);
       const y2 = this.toCanvasY(w.maxZ);
-      ctx.fillRect(x1, y1, Math.max(1.5, x2 - x1), Math.max(1.5, y2 - y1));
+      octx.fillRect(x1, y1, Math.max(1.5, x2 - x1), Math.max(1.5, y2 - y1));
     }
+
+    // Static room labels
+    octx.font = '700 8px system-ui, sans-serif';
+    octx.textAlign = 'center';
+    octx.textBaseline = 'middle';
+    octx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    octx.fillText('VAULT', this.toCanvasX(0), this.toCanvasY(-19.5));
+    octx.fillText('HUB', this.toCanvasX(0), this.toCanvasY(0));
+    octx.fillText('CISTERN', this.toCanvasX(-10), this.toCanvasY(20));
+    octx.fillText('FORGE', this.toCanvasX(10), this.toCanvasY(20));
+
+    this.staticLayer = offscreen;
+    this.cachedWalls = walls;
+    return offscreen;
+  }
+
+  public render(data: MinimapData): void {
+    if (!this.visible) return;
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, CSS_W, CSS_H);
+
+    const staticLayer = this.ensureStaticLayer(data.walls);
+    if (staticLayer) {
+      ctx.drawImage(staticLayer, 0, 0, CSS_W, CSS_H);
+    }
+
+    // Dynamic Exit backdrop & label
+    this.drawRoomTint(
+      ctx,
+      -22,
+      -14.5,
+      -2.5,
+      2.5,
+      data.exitOpen ? 'rgba(116, 227, 154, 0.25)' : 'rgba(116, 227, 154, 0.08)',
+    );
 
     // Doors
     for (const d of data.doors) {
@@ -129,15 +178,9 @@ export class Minimap {
       ctx.fillRect(x1, y1, Math.max(2, x2 - x1), Math.max(2, y2 - y1));
     }
 
-    // Room labels
     ctx.font = '700 8px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.fillText('VAULT', this.toCanvasX(0), this.toCanvasY(-19.5));
-    ctx.fillText('HUB', this.toCanvasX(0), this.toCanvasY(0));
-    ctx.fillText('CISTERN', this.toCanvasX(-10), this.toCanvasY(20));
-    ctx.fillText('FORGE', this.toCanvasX(10), this.toCanvasY(20));
     ctx.fillStyle = data.exitOpen ? '#74e39a' : 'rgba(255, 255, 255, 0.45)';
     ctx.fillText('EXIT', this.toCanvasX(-18.5), this.toCanvasY(0));
 

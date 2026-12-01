@@ -13,6 +13,15 @@ export class NavGrid {
   private readonly rows: number;
   private readonly blocked: Uint8Array;
   private readonly colliders: readonly BoxCollider2D[];
+  // Reusable A* scratch buffers stamped per search to avoid per-query allocations.
+  private readonly gScore: Float32Array;
+  private readonly fScore: Float32Array;
+  private readonly cameFrom: Int32Array;
+  private readonly gStamp: Uint32Array;
+  private readonly closedStamp: Uint32Array;
+  private readonly openStamp: Uint32Array;
+  private readonly openList: number[] = [];
+  private searchStamp = 0;
 
   constructor(
     bounds: { minX: number; maxX: number; minZ: number; maxZ: number },
@@ -25,8 +34,15 @@ export class NavGrid {
     this.cellSize = cellSize;
     this.cols = Math.max(1, Math.ceil((bounds.maxX - bounds.minX) / cellSize));
     this.rows = Math.max(1, Math.ceil((bounds.maxZ - bounds.minZ) / cellSize));
-    this.blocked = new Uint8Array(this.cols * this.rows);
+    const total = this.cols * this.rows;
+    this.blocked = new Uint8Array(total);
     this.colliders = colliders;
+    this.gScore = new Float32Array(total);
+    this.fScore = new Float32Array(total);
+    this.cameFrom = new Int32Array(total);
+    this.gStamp = new Uint32Array(total);
+    this.closedStamp = new Uint32Array(total);
+    this.openStamp = new Uint32Array(total);
 
     this.bake(agentRadius);
   }
@@ -99,26 +115,29 @@ export class NavGrid {
       return [{ x: goalX, z: goalZ }];
     }
 
-    const total = this.cols * this.rows;
     const startIdx = start.r * this.cols + start.c;
     const goalIdx = goal.r * this.cols + goal.c;
     if (startIdx === goalIdx) {
       return [{ x: goalX, z: goalZ }];
     }
 
-    const gScore = new Float32Array(total);
-    gScore.fill(Infinity);
-    const fScore = new Float32Array(total);
-    fScore.fill(Infinity);
-    const cameFrom = new Int32Array(total);
-    cameFrom.fill(-1);
-    const closed = new Uint8Array(total);
-    const inOpen = new Uint8Array(total);
+    this.searchStamp += 1;
+    if (this.searchStamp === 0xffffffff) {
+      this.gStamp.fill(0);
+      this.closedStamp.fill(0);
+      this.openStamp.fill(0);
+      this.searchStamp = 1;
+    }
+    const stamp = this.searchStamp;
+    const { gScore, fScore, cameFrom, gStamp, closedStamp, openStamp, openList } = this;
+    openList.length = 0;
 
     gScore[startIdx] = 0;
+    gStamp[startIdx] = stamp;
+    cameFrom[startIdx] = -1;
     fScore[startIdx] = Math.hypot(goal.c - start.c, goal.r - start.r);
-    const openList: number[] = [startIdx];
-    inOpen[startIdx] = 1;
+    openList.push(startIdx);
+    openStamp[startIdx] = stamp;
 
     const dirs: readonly [number, number, number][] = [
       [1, 0, 1],
@@ -149,7 +168,7 @@ export class NavGrid {
       }
       openList[bestPos] = openList[openList.length - 1];
       openList.pop();
-      inOpen[current] = 0;
+      openStamp[current] = 0;
 
       if (current === goalIdx) {
         const path: Vec2XZ[] = [];
@@ -167,7 +186,7 @@ export class NavGrid {
         return path;
       }
 
-      closed[current] = 1;
+      closedStamp[current] = stamp;
       const cc = current % this.cols;
       const cr = Math.floor(current / this.cols);
 
@@ -183,16 +202,17 @@ export class NavGrid {
         }
 
         const nIdx = nr * this.cols + nc;
-        if (closed[nIdx]) continue;
+        if (closedStamp[nIdx] === stamp) continue;
 
         const tentativeG = gScore[current] + cost;
-        if (tentativeG < gScore[nIdx]) {
+        if (gStamp[nIdx] !== stamp || tentativeG < gScore[nIdx]) {
           cameFrom[nIdx] = current;
           gScore[nIdx] = tentativeG;
+          gStamp[nIdx] = stamp;
           fScore[nIdx] = tentativeG + Math.hypot(goal.c - nc, goal.r - nr);
-          if (!inOpen[nIdx]) {
+          if (openStamp[nIdx] !== stamp) {
             openList.push(nIdx);
-            inOpen[nIdx] = 1;
+            openStamp[nIdx] = stamp;
           }
         }
       }

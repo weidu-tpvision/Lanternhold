@@ -8,6 +8,7 @@ interface TracerBeam {
   life: number;
   maxLife: number;
   initialOpacity: number;
+  baseScaleY: number;
 }
 
 interface SparkParticle {
@@ -24,14 +25,24 @@ export class EffectsManager {
   private readonly tracers: TracerBeam[] = [];
   private readonly sparks: SparkParticle[] = [];
   private readonly sparkGeo = new THREE.OctahedronGeometry(0.06, 0);
+  private readonly boltCoreGeo = new THREE.CylinderGeometry(0.013, 0.028, 1, 6);
+  private readonly boltHaloGeo = new THREE.CylinderGeometry(0.032, 0.06, 1, 6);
+  private readonly spikeGeo = new THREE.OctahedronGeometry(0.11, 0).scale(0.55, 3.4, 0.55);
+  private readonly impactCoreGeo = new THREE.OctahedronGeometry(0.16, 0);
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
   }
 
-  private addTracer(mesh: TracerBeam['mesh'], life: number): void {
+  private addTracer(mesh: TracerBeam['mesh'], life: number, baseScaleY = 1): void {
     this.scene.add(mesh);
-    this.tracers.push({ mesh, life, maxLife: life, initialOpacity: mesh.material.opacity });
+    this.tracers.push({
+      mesh,
+      life,
+      maxLife: life,
+      initialOpacity: mesh.material.opacity,
+      baseScaleY,
+    });
   }
 
   public spawnBoltTracer(start: THREE.Vector3, end: THREE.Vector3): void {
@@ -46,19 +57,18 @@ export class EffectsManager {
     );
 
     // Tapered bright white-gold energy beam (wider at muzzle, focused toward impact like demo.jpg)
-    const coreGeo = new THREE.CylinderGeometry(0.013, 0.028, len, 6);
     const coreMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(0xffdc7c).multiplyScalar(1.6),
       transparent: true,
       opacity: 1.0,
     });
-    const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+    const coreMesh = new THREE.Mesh(this.boltCoreGeo, coreMat);
     coreMesh.position.copy(mid);
     coreMesh.quaternion.copy(quat);
-    this.addTracer(coreMesh, 0.14);
+    coreMesh.scale.set(1, len, 1);
+    this.addTracer(coreMesh, 0.14, len);
 
     // Warm golden outer glow cone
-    const haloGeo = new THREE.CylinderGeometry(0.032, 0.06, len, 6);
     const haloMat = new THREE.MeshBasicMaterial({
       color: 0xffb833,
       transparent: true,
@@ -66,10 +76,11 @@ export class EffectsManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+    const haloMesh = new THREE.Mesh(this.boltHaloGeo, haloMat);
     haloMesh.position.copy(mid);
     haloMesh.quaternion.copy(quat);
-    this.addTracer(haloMesh, 0.15);
+    haloMesh.scale.set(1, len, 1);
+    this.addTracer(haloMesh, 0.15, len);
   }
 
   public spawnImpactSparks(point: THREE.Vector3, color: number, count = 8): void {
@@ -82,8 +93,6 @@ export class EffectsManager {
       [0, 0, -Math.PI / 4],
     ];
     for (const [rx, ry, rz] of spikeDirs) {
-      const spikeGeo = new THREE.OctahedronGeometry(0.11, 0);
-      spikeGeo.scale(0.55, 3.4, 0.55);
       const spikeMat = new THREE.MeshBasicMaterial({
         color: new THREE.Color(color).multiplyScalar(1.35),
         transparent: true,
@@ -91,14 +100,13 @@ export class EffectsManager {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const spike = new THREE.Mesh(spikeGeo, spikeMat);
+      const spike = new THREE.Mesh(this.spikeGeo, spikeMat);
       spike.position.copy(point);
       spike.rotation.set(rx, ry, rz);
       this.addTracer(spike, 0.16);
     }
 
     // Bright glowing central impact core
-    const coreGeo = new THREE.OctahedronGeometry(0.16, 0);
     const coreMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
@@ -106,7 +114,7 @@ export class EffectsManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const core = new THREE.Mesh(coreGeo, coreMat);
+    const core = new THREE.Mesh(this.impactCoreGeo, coreMat);
     core.position.copy(point);
     this.addTracer(core, 0.15);
 
@@ -140,13 +148,12 @@ export class EffectsManager {
       t.life -= dt;
       if (t.life <= 0) {
         this.scene.remove(t.mesh);
-        t.mesh.geometry.dispose();
         t.mesh.material.dispose();
         this.tracers.splice(i, 1);
       } else {
         const ratio = t.life / t.maxLife;
         t.mesh.material.opacity = t.initialOpacity * ratio;
-        t.mesh.scale.set(ratio, 1, ratio);
+        t.mesh.scale.set(ratio, t.baseScaleY, ratio);
       }
     }
 
@@ -172,7 +179,6 @@ export class EffectsManager {
   public clear(): void {
     for (const t of this.tracers) {
       this.scene.remove(t.mesh);
-      t.mesh.geometry.dispose();
       t.mesh.material.dispose();
     }
     this.tracers.length = 0;
@@ -187,7 +193,30 @@ export class EffectsManager {
   public dispose(): void {
     this.clear();
     this.sparkGeo.dispose();
+    this.boltCoreGeo.dispose();
+    this.boltHaloGeo.dispose();
+    this.spikeGeo.dispose();
+    this.impactCoreGeo.dispose();
   }
+}
+
+let sharedOrbGeo: THREE.IcosahedronGeometry | null = null;
+let sharedOrbMat: THREE.MeshStandardMaterial | null = null;
+
+function getSharedOrbAssets(): { geo: THREE.IcosahedronGeometry; mat: THREE.MeshStandardMaterial } {
+  if (!sharedOrbGeo) {
+    sharedOrbGeo = new THREE.IcosahedronGeometry(SPITTER.orbRadius, 0);
+  }
+  if (!sharedOrbMat) {
+    sharedOrbMat = new THREE.MeshStandardMaterial({
+      color: 0xff70d9,
+      emissive: 0xd936b3,
+      emissiveIntensity: 1.6,
+      roughness: 0.2,
+      flatShading: true,
+    });
+  }
+  return { geo: sharedOrbGeo, mat: sharedOrbMat };
 }
 
 export class OrbProjectile {
@@ -207,14 +236,7 @@ export class OrbProjectile {
     this.vx = dirX * SPITTER.orbSpeed;
     this.vz = dirZ * SPITTER.orbSpeed;
 
-    const geo = new THREE.IcosahedronGeometry(SPITTER.orbRadius, 0);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0xff70d9,
-      emissive: 0xd936b3,
-      emissiveIntensity: 1.6,
-      roughness: 0.2,
-      flatShading: true,
-    });
+    const { geo, mat } = getSharedOrbAssets();
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.position.set(x, y, z);
   }
@@ -285,8 +307,6 @@ export class OrbProjectile {
 
   public dispose(scene: THREE.Scene): void {
     scene.remove(this.mesh);
-    this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
   }
 }
 

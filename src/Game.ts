@@ -125,6 +125,8 @@ export class Game {
     this.pendingPlay = undefined;
     this.clearRunScene();
     this.effects.dispose();
+    this.sound.dispose();
+    this.ui.dispose();
     this.disposeObject3D(this.player.viewmodelScene);
     for (const pass of this.composer.passes) {
       pass.dispose();
@@ -134,6 +136,7 @@ export class Game {
   }
 
   private disposeObject3D(root: THREE.Object3D): void {
+    // Textures are intentionally preserved because procedural textures are module-cached across runs.
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     root.traverse((obj) => {
@@ -243,6 +246,7 @@ export class Game {
       this.rebuildRun();
       return;
     }
+    this.runMetrics.restoreCheckpoint();
 
     this.clearRunScene();
     this.escapeSpawned = false;
@@ -404,11 +408,17 @@ export class Game {
     try {
       const result = this.canvas.requestPointerLock();
       // Older browsers return void and notify through the document events.
-      result?.then(() => {
-        if (this.pendingPlay === request && document.pointerLockElement === this.canvas) {
-          this.finishStartOrResume();
-        }
-      }, () => this.handlePointerLockFailure(request));
+      result?.then(
+        () => {
+          if (this.pendingPlay !== request) return;
+          if (document.pointerLockElement === this.canvas) {
+            this.finishStartOrResume();
+          } else {
+            this.handlePointerLockFailure(request);
+          }
+        },
+        () => this.handlePointerLockFailure(request),
+      );
     } catch {
       this.handlePointerLockFailure(request);
     }
@@ -762,6 +772,7 @@ export class Game {
 
     // Arm Vault entrance checkpoint once when crossing into the Vault
     if (this.player.z <= this.level.vaultThresholdZ && this.runState.armVaultCheckpoint()) {
+      this.runMetrics.saveCheckpoint();
       this.sound.playCheckpoint();
       this.ui.setCheckpointAvailable(true);
       this.ui.showEventToast('Checkpoint reached: Vault Entrance');

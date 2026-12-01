@@ -60,6 +60,7 @@ export class HudAndMenus {
   private readonly lostCheckpointBtn: HTMLButtonElement;
   private readonly lostRestartBtn: HTMLButtonElement;
   private readonly minimap: Minimap;
+  private readonly eventsAbort = new AbortController();
 
   private damageFlashAlpha = 0;
   private hitConfirmTimer = 0;
@@ -292,60 +293,86 @@ export class HudAndMenus {
   }
 
   private bindControls(): void {
+    const { signal } = this.eventsAbort;
     const startBtn = this.titleEl.querySelector('#btn-start') as HTMLButtonElement;
-    startBtn.addEventListener('click', () => this.callbacks.onPlay());
+    startBtn.addEventListener('click', () => this.callbacks.onPlay(), { signal });
 
     const resumeBtn = this.pauseEl.querySelector('#btn-resume') as HTMLButtonElement;
-    resumeBtn.addEventListener('click', () => this.callbacks.onPlay());
+    resumeBtn.addEventListener('click', () => this.callbacks.onPlay(), { signal });
 
     const restartBtn = this.pauseEl.querySelector('#btn-restart') as HTMLButtonElement;
-    restartBtn.addEventListener('click', () => this.callbacks.onRestart());
+    restartBtn.addEventListener('click', () => this.callbacks.onRestart(), { signal });
 
-    this.pauseCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint());
-    this.lostCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint());
+    this.pauseCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint(), { signal });
+    this.lostCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint(), { signal });
 
     const retryBtn = this.lostEl.querySelector('#btn-retry') as HTMLButtonElement;
-    retryBtn.addEventListener('click', () => this.callbacks.onRestart());
+    retryBtn.addEventListener('click', () => this.callbacks.onRestart(), { signal });
 
     const playAgainBtn = this.wonEl.querySelector('#btn-play-again') as HTMLButtonElement;
-    playAgainBtn.addEventListener('click', () => this.callbacks.onRestart());
-    this.viewRecapBtn.addEventListener('click', () => this.callbacks.onViewRecap());
+    playAgainBtn.addEventListener('click', () => this.callbacks.onRestart(), { signal });
+    this.viewRecapBtn.addEventListener('click', () => this.callbacks.onViewRecap(), { signal });
 
     const fovInput = this.pauseEl.querySelector('#inp-fov') as HTMLInputElement;
     const fovVal = this.pauseEl.querySelector('#val-fov') as HTMLElement;
-    fovInput.addEventListener('input', () => {
-      this.settings = { ...this.settings, fov: Number(fovInput.value) };
-      fovVal.textContent = `${this.settings.fov}°`;
-      this.callbacks.onSettingsChange(this.settings);
-    });
+    fovInput.addEventListener(
+      'input',
+      () => {
+        this.settings = { ...this.settings, fov: Number(fovInput.value) };
+        fovVal.textContent = `${this.settings.fov}°`;
+        this.callbacks.onSettingsChange(this.settings);
+      },
+      { signal },
+    );
 
     const sensInput = this.pauseEl.querySelector('#inp-sens') as HTMLInputElement;
     const sensVal = this.pauseEl.querySelector('#val-sens') as HTMLElement;
-    sensInput.addEventListener('input', () => {
-      this.settings = { ...this.settings, sensitivity: Number(sensInput.value) };
-      sensVal.textContent = `${this.settings.sensitivity.toFixed(2)}×`;
-      this.callbacks.onSettingsChange(this.settings);
-    });
+    sensInput.addEventListener(
+      'input',
+      () => {
+        this.settings = { ...this.settings, sensitivity: Number(sensInput.value) };
+        sensVal.textContent = `${this.settings.sensitivity.toFixed(2)}×`;
+        this.callbacks.onSettingsChange(this.settings);
+      },
+      { signal },
+    );
 
     const volInput = this.pauseEl.querySelector('#inp-vol') as HTMLInputElement;
     const volVal = this.pauseEl.querySelector('#val-vol') as HTMLElement;
-    volInput.addEventListener('input', () => {
-      this.settings = { ...this.settings, volume: Number(volInput.value) };
-      volVal.textContent = `${Math.round(this.settings.volume * 100)}%`;
-      this.callbacks.onSettingsChange(this.settings);
-    });
+    volInput.addEventListener(
+      'input',
+      () => {
+        this.settings = { ...this.settings, volume: Number(volInput.value) };
+        volVal.textContent = `${Math.round(this.settings.volume * 100)}%`;
+        this.callbacks.onSettingsChange(this.settings);
+      },
+      { signal },
+    );
 
     const shakeInput = this.pauseEl.querySelector('#inp-shake') as HTMLInputElement;
-    shakeInput.addEventListener('change', () => {
-      this.settings = { ...this.settings, cameraShake: shakeInput.checked };
-      this.callbacks.onSettingsChange(this.settings);
-    });
+    shakeInput.addEventListener(
+      'change',
+      () => {
+        this.settings = { ...this.settings, cameraShake: shakeInput.checked };
+        this.callbacks.onSettingsChange(this.settings);
+      },
+      { signal },
+    );
 
     const motionInput = this.pauseEl.querySelector('#inp-motion') as HTMLInputElement;
-    motionInput.addEventListener('change', () => {
-      this.settings = { ...this.settings, motionEffects: motionInput.checked };
-      this.callbacks.onSettingsChange(this.settings);
-    });
+    motionInput.addEventListener(
+      'change',
+      () => {
+        this.settings = { ...this.settings, motionEffects: motionInput.checked };
+        this.callbacks.onSettingsChange(this.settings);
+      },
+      { signal },
+    );
+  }
+
+  public dispose(): void {
+    this.eventsAbort.abort();
+    this.root.innerHTML = '';
   }
 
   public setCheckpointAvailable(available: boolean): void {
