@@ -15,6 +15,7 @@ import type { GuardianChargeEvent } from './game/GuardianCharge';
 import {
   FrameTimeRecorder,
   parseRenderProfile,
+  RenderGpuTimer,
   type FrameTimeStats,
   type RenderProfile,
 } from './game/RenderBenchmark';
@@ -32,12 +33,25 @@ import { EffectsManager, MedkitPickup, type OrbProjectile } from './vfx/Effects'
 
 const VICTORY_SHOT_SECONDS = 2.2;
 
+class ScaledBloomPass extends UnrealBloomPass {
+  constructor(private readonly scale: number) {
+    super(new THREE.Vector2(1, 1), 0.22, 0.42, 1.08);
+  }
+
+  override setSize(width: number, height: number): void {
+    super.setSize(Math.max(32, width * this.scale), Math.max(32, height * this.scale));
+  }
+}
+
 export interface LanternholdBenchReport {
   profile: RenderProfile;
   viewport: { width: number; height: number; pixelRatio: number };
   gpu: { vendor: string; renderer: string };
   renderInfo: { calls: number; triangles: number; lines: number; points: number };
   frameTime: FrameTimeStats;
+  gpuFrameTime: FrameTimeStats | null;
+  shadowRefreshes: { hub: number; vault: number };
+  mode: ScreenMode;
 }
 
 export interface LanternholdBenchHandle {
@@ -58,7 +72,13 @@ export class Game {
   private readonly envRenderTarget: THREE.WebGLRenderTarget;
   private readonly composer: EffectComposer;
   private readonly renderProfile: RenderProfile;
-  private readonly frameTimeRecorder = new FrameTimeRecorder(30, 1200);
+  private readonly frameTimeRecorder?: FrameTimeRecorder;
+  private readonly gpuTimer?: RenderGpuTimer;
+  private readonly shadowRefreshes = { hub: 0, vault: 0 };
+  private readonly dirtyShadowLights = new Set<THREE.PointLight>();
+  private readonly shadowFrustum = new THREE.Frustum();
+  private readonly shadowViewProjection = new THREE.Matrix4();
+  private readonly shadowInfluence = new THREE.Sphere();
   private readonly pixelRatio: number;
   private readonly scene: THREE.Scene;
   private readonly player: Player;
@@ -108,6 +128,12 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
+    if (new URLSearchParams(window.location.search).get('bench') === '1') {
+      this.frameTimeRecorder = new FrameTimeRecorder(30, 1200);
+      const gl = this.renderer.getContext();
+      if ('beginQuery' in gl) this.gpuTimer = new RenderGpuTimer(gl);
+      this.renderer.info.autoReset = false;
+    }
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x212638);
@@ -141,6 +167,8 @@ export class Game {
             {
               type: THREE.HalfFloatType,
               samples: this.renderProfile.msaaSamples,
+              // Post-processing reads world color. GTAO renders its own depth.
+              resolveDepthBuffer: this.renderProfile.resolveDepth,
             },
           )
         : undefined;
@@ -165,26 +193,30 @@ export class Game {
       });
       this.composer.addPass(gtaoPass);
     }
-    const bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.22, // subtle bloom strength so lanterns & doors stay rich instead of washed out
-      0.42, // bloom radius
-      1.08, // higher HDR threshold so only strong emissives get a soft halo
-    );
-    this.composer.addPass(bloomPass);
+    if (this.renderProfile.bloomScale > 0) {
+      this.composer.addPass(new ScaledBloomPass(this.renderProfile.bloomScale));
+    }
     this.composer.addPass(new OutputPass());
 
-    window.__lanternholdBench = {
-      getReport: () => this.getBenchmarkReport(),
-      resetFrameTime: () => this.frameTimeRecorder.reset(),
-      enterVaultBenchmark: () => {
-        this.runState.phase = 'vault_open';
-        this.runState.armVaultCheckpoint();
-        this.rebuildFromVaultCheckpoint();
-        this.mode = 'playing';
-        this.ui.setMode('playing');
-      },
-    };
+    const recorder = this.frameTimeRecorder;
+    if (recorder) {
+      window.__lanternholdBench = {
+        getReport: () => this.getBenchmarkReport(recorder),
+        resetFrameTime: () => {
+          recorder.reset();
+          this.gpuTimer?.reset();
+          this.shadowRefreshes.hub = 0;
+          this.shadowRefreshes.vault = 0;
+        },
+        enterVaultBenchmark: () => {
+          this.runState.phase = 'vault_open';
+          this.runState.armVaultCheckpoint();
+          this.rebuildFromVaultCheckpoint();
+          this.mode = 'playing';
+          this.ui.setMode('playing');
+        },
+      };
+    }
 
     this.ui = new HudAndMenus(uiRoot, this.settings, {
       onPlay: () => this.startOrResume(),
@@ -221,11 +253,12 @@ export class Game {
       pass.dispose();
     }
     this.composer.dispose();
+    this.gpuTimer?.reset();
     this.renderer.dispose();
     delete window.__lanternholdBench;
   }
 
-  private getBenchmarkReport(): LanternholdBenchReport {
+  private getBenchmarkReport(recorder: FrameTimeRecorder): LanternholdBenchReport {
     const gl = this.renderer.getContext();
     const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
     const vendor = debugExt
@@ -249,7 +282,10 @@ export class Game {
         lines: this.renderer.info.render.lines,
         points: this.renderer.info.render.points,
       },
-      frameTime: this.frameTimeRecorder.getStats(),
+      frameTime: recorder.getStats(),
+      gpuFrameTime: this.gpuTimer?.getStats() ?? null,
+      shadowRefreshes: { ...this.shadowRefreshes },
+      mode: this.mode,
     };
   }
 
@@ -274,6 +310,7 @@ export class Game {
   }
 
   private clearRunScene(): void {
+    this.dirtyShadowLights.clear();
     if (this.level) {
       this.scene.remove(this.level.group);
       this.disposeObject3D(this.level.group);
@@ -317,8 +354,10 @@ export class Game {
         break;
     }
     this.enemies.push(enemy);
+    if (this.renderProfile.floorContactShadows) enemy.enableFloorContactShadow();
     this.enemyEncounterMap.set(spec.id, spec.encounterId);
     this.scene.add(enemy.group);
+    this.invalidateShadowsAt(enemy.x, enemy.z, enemy.radius * 3);
   }
 
   private rebuildRun(): void {
@@ -609,6 +648,7 @@ export class Game {
     this.interactRequested = false;
     this.sound.playVictoryFanfare();
     this.level.doors.exit.setOpen(true, true);
+    this.invalidateDoorShadow(this.level.doors.exit);
     this.level.mara.placeOutsideForVictory(-18.15, -0.58);
     // Look back from the courtyard so Mara and the open gate share the frame.
     this.player.camera.position.set(-21.1, 1.74, 0.05);
@@ -915,7 +955,7 @@ export class Game {
 
     // Step doors, seals, and Mara
     for (const door of Object.values(this.level.doors)) {
-      door.step(dt);
+      if (door.step(dt)) this.invalidateDoorShadow(door);
     }
     this.level.seals.blue.step(
       dt,
@@ -931,6 +971,8 @@ export class Game {
 
     // Step enemies
     for (const enemy of this.enemies) {
+      if (enemy.removed) continue;
+      const { x, z } = enemy;
       enemy.step({
         dt,
         playerX: this.player.x,
@@ -950,6 +992,13 @@ export class Game {
         onSpitterFire: () => this.sound.playSpitterFire(),
         onGuardianCharge: (event, x, z) => this.handleGuardianCharge(event, x, z),
       });
+      // Active enemies animate even while stationary. Include both ends of a move
+      // so crossing out of a light's range or disappearing clears the old shadow.
+      const shadowRadius = enemy.radius * 3;
+      this.invalidateShadowsAt(x, z, shadowRadius);
+      if (enemy.x !== x || enemy.z !== z) {
+        this.invalidateShadowsAt(enemy.x, enemy.z, shadowRadius);
+      }
     }
 
     // Step Spitter orbs
@@ -992,41 +1041,50 @@ export class Game {
     this.ui.stepEffects(dt);
   }
 
-  private updateShadowCasting(simStepped: boolean): void {
-    if (!simStepped) return;
-
+  private invalidateShadowsAt(x: number, z: number, radius: number): void {
     const { hub, vault } = this.level.shadowLights;
-    const { doors } = this.level;
-    const hubVisible = this.player.z > -13 && this.player.z < 18;
-    const vaultVisible = this.player.z < -4 || doors.vault.opened;
-
-    let refreshHub =
-      hubVisible && (doors.cisternEntry.isMoving || doors.forgeEntry.isMoving || doors.vault.isMoving);
-    let refreshVault = vaultVisible && (doors.vault.isMoving || doors.service.isMoving);
-
-    for (const enemy of this.enemies) {
-      if (enemy.removed) continue;
-      if (hubVisible && !refreshHub && Math.hypot(enemy.x, enemy.z) <= 14.5) {
-        refreshHub = true;
-      }
-      if (vaultVisible && !refreshVault && Math.hypot(enemy.x, enemy.z + 19.5) <= 22) {
-        refreshVault = true;
-      }
-      if ((!hubVisible || refreshHub) && (!vaultVisible || refreshVault)) break;
+    for (const light of [hub, vault]) {
+      if (this.dirtyShadowLights.has(light)) continue;
+      const dx = x - light.position.x;
+      const dz = z - light.position.z;
+      const reach = light.distance + radius;
+      if (dx * dx + dz * dz <= reach * reach) this.dirtyShadowLights.add(light);
     }
+  }
 
-    if (refreshHub) hub.shadow.needsUpdate = true;
-    if (refreshVault) vault.shadow.needsUpdate = true;
+  private invalidateDoorShadow(door: LanternholdLevelData['doors']['vault']): void {
+    const { minX, maxX, minZ, maxZ } = door.collider;
+    this.invalidateShadowsAt(
+      door.group.position.x,
+      door.group.position.z,
+      Math.hypot(maxX - minX, maxZ - minZ) / 2,
+    );
+  }
+
+  private updateShadowCasting(): void {
+    if (this.dirtyShadowLights.size === 0) return;
+    const camera = this.player.camera;
+    camera.updateWorldMatrix(true, false);
+    this.shadowViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.shadowFrustum.setFromProjectionMatrix(this.shadowViewProjection);
+
+    for (const light of this.dirtyShadowLights) {
+      this.shadowInfluence.center.copy(light.position);
+      this.shadowInfluence.radius = light.distance;
+      if (this.shadowFrustum.intersectsSphere(this.shadowInfluence)) {
+        light.shadow.needsUpdate = true;
+        this.dirtyShadowLights.delete(light);
+      }
+    }
   }
 
   private loop(timestamp: number): void {
     const rawDeltaMs = timestamp - this.lastTimestamp;
-    this.frameTimeRecorder.record(rawDeltaMs);
+    const measuring = this.frameTimeRecorder?.record(rawDeltaMs) ?? false;
     const rawDt = rawDeltaMs / 1000;
     this.lastTimestamp = timestamp;
     const clampedDt = Math.min(Math.max(rawDt, 0), SIMULATION.maxFrameDeltaSeconds);
 
-    let simStepped = false;
     if (this.mode === 'playing') {
       this.advanceRunClock(timestamp);
       this.accumulator += clampedDt;
@@ -1034,7 +1092,6 @@ export class Game {
       while (this.accumulator >= SIMULATION.fixedStepSeconds && this.mode === 'playing') {
         this.stepSimulation(SIMULATION.fixedStepSeconds, input);
         this.accumulator -= SIMULATION.fixedStepSeconds;
-        simStepped = true;
       }
 
       const looked = this.findLookedAtInteractable();
@@ -1087,13 +1144,21 @@ export class Game {
       }
     }
 
-    this.updateShadowCasting(simStepped);
+    this.updateShadowCasting();
+    const { hub, vault } = this.level.shadowLights;
+    const refreshHub = measuring && hub.shadow.needsUpdate;
+    const refreshVault = measuring && vault.shadow.needsUpdate;
+    if (this.frameTimeRecorder) this.renderer.info.reset();
+    this.gpuTimer?.beginFrame(measuring);
     this.renderer.clear();
     this.composer.render();
     if (this.mode !== 'epilogue' && this.mode !== 'won') {
       this.renderer.clearDepth();
       this.renderer.render(this.player.viewmodelScene, this.player.viewmodelCamera);
     }
+    this.gpuTimer?.endFrame();
+    if (refreshHub && !hub.shadow.needsUpdate) this.shadowRefreshes.hub++;
+    if (refreshVault && !vault.shadow.needsUpdate) this.shadowRefreshes.vault++;
     this.rafId = window.requestAnimationFrame((t) => this.loop(t));
   }
 }

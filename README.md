@@ -72,8 +72,12 @@ npm test            # Run unit tests (Vitest)
 npm run build       # Build static production bundle to dist/
 npm run preview     # Preview the production bundle locally
 npm run screenshot -- assets/hub-gameplay.png  # Refresh the README capture after building
-npm run benchmark:m1 # Capture 1920x1080 A/B screenshots & Vault frame-time baseline
+npm run benchmark:m1 # Compare 1920x1080 Hub and Vault rendering profiles
 ```
+
+The benchmark uses a local Chrome or Edge installation and writes screenshots and repeated frame-time results to `benchmark-results/milestone1-followup/`. To compare two profiles, run `npm run benchmark:m1 -- --trials=2 msaa msaa2` after building.
+
+For in-game comparisons, add `?msaa=2`, `?bloomScale=0.5`, or `?floorContactShadows=1` to the game URL. The contact-shadow option keeps enemy decals on the floor during animation.
 
 ### Deploy Anywhere
 

@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PROWLER, SIMULATION, VAULT_GUARDIAN } from '../../src/config/balance';
 import { Prowler, VaultGuardian, type EnemyStepContext } from '../../src/entities/Enemy';
+import { DoorGate } from '../../src/entities/Interactables';
 import { makeBoxFromCenter } from '../../src/physics/collision';
 import { NavGrid } from '../../src/physics/navgrid';
 
 vi.mock('../../src/level/ProceduralTextures', async () => {
   const { Texture } = await import('three');
-  return { createContactShadowTexture: () => new Texture() };
+  return {
+    createContactShadowTexture: () => new Texture(),
+    createDoorTextures: () => ({ map: new Texture(), normalMap: new Texture(), roughnessMap: new Texture() }),
+  };
 });
 
 function createContext(overrides: Partial<EnemyStepContext> = {}): EnemyStepContext {
@@ -30,7 +34,28 @@ function createContext(overrides: Partial<EnemyStepContext> = {}): EnemyStepCont
   };
 }
 
+describe('Door shadow invalidation', () => {
+  it('reports the final movement step and then reports that the panel is stationary', () => {
+    const door = new DoorGate({ id: 'test', x: 0, z: 0, width: 4, depth: 0.6 });
+    expect(door.step(1)).toBe(false);
+    door.setOpen(true);
+    expect(door.step(0.5)).toBe(true);
+    expect(door.step(0.5)).toBe(true);
+    expect(door.step(0.5)).toBe(false);
+  });
+});
+
 describe('Prowler melee', () => {
+  it('keeps the experimental contact shadow on the floor during a defeat flip', () => {
+    const guardian = new VaultGuardian('vg', 0, -19.2, { minX: -8, maxX: 8, minZ: -25, maxZ: -13 });
+    guardian.enableFloorContactShadow();
+    const decal = guardian.group.children.at(-1)!;
+    guardian.applyDamage(VAULT_GUARDIAN.maxHealth, 0, -15);
+    guardian.step(createContext());
+    expect(decal.parent).toBe(guardian.group);
+    expect(decal.position.y).toBe(0.025);
+    expect(decal.rotation.x).toBeCloseTo(-Math.PI / 2);
+  });
   it('winds up and hits when the player stays within reach', () => {
     const prowler = new Prowler('p1', 0, -19, { zone: { minX: -8, maxX: 8, minZ: -25, maxZ: -13 } });
     const ctx = createContext({ playerX: 0, playerZ: -17.5 });

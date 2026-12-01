@@ -9,6 +9,9 @@ describe('parseRenderProfile', () => {
       gtao: false,
       fakeAO: true,
       pixelRatio: null,
+      resolveDepth: false,
+      bloomScale: 1,
+      floorContactShadows: false,
     });
   });
 
@@ -19,6 +22,9 @@ describe('parseRenderProfile', () => {
       gtao: false,
       fakeAO: true,
       pixelRatio: 1,
+      resolveDepth: false,
+      bloomScale: 1,
+      floorContactShadows: false,
     });
   });
 
@@ -29,6 +35,9 @@ describe('parseRenderProfile', () => {
       gtao: true,
       fakeAO: false,
       pixelRatio: null,
+      resolveDepth: false,
+      bloomScale: 1,
+      floorContactShadows: false,
     });
   });
 
@@ -39,7 +48,16 @@ describe('parseRenderProfile', () => {
       gtao: true,
       fakeAO: true,
       pixelRatio: 1.5,
+      resolveDepth: false,
+      bloomScale: 1,
+      floorContactShadows: false,
     });
+  });
+
+  it('can isolate bloom, MSAA depth resolve, and floor contact shadows', () => {
+    expect(parseRenderProfile('?bloom=0&bloomScale=0.5&resolveDepth=1&floorContactShadows=1'))
+      .toMatchObject({ bloomScale: 0, resolveDepth: true, floorContactShadows: true });
+    expect(parseRenderProfile('?bloomScale=0.5')).toMatchObject({ bloomScale: 0.5 });
   });
 });
 

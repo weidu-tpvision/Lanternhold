@@ -6,6 +6,9 @@ export interface RenderProfile {
   gtao: boolean;
   fakeAO: boolean;
   pixelRatio: number | null;
+  resolveDepth: boolean;
+  bloomScale: number;
+  floorContactShadows: boolean;
 }
 
 export interface FrameTimeStats {
@@ -98,6 +101,11 @@ export function parseRenderProfile(search: string): RenderProfile {
     gtao,
     fakeAO,
     pixelRatio,
+    resolveDepth: parseBoolParam(params.get('resolveDepth')) ?? false,
+    bloomScale: parseBoolParam(params.get('bloom')) === false
+      ? 0
+      : params.get('bloomScale') === '0.5' ? 0.5 : 1,
+    floorContactShadows: parseBoolParam(params.get('floorContactShadows')) ?? false,
   };
 }
 
@@ -125,16 +133,17 @@ export class FrameTimeRecorder {
     this.maxSamples = Math.max(1, maxSamples);
   }
 
-  public record(deltaMs: number): void {
-    if (!Number.isFinite(deltaMs) || deltaMs <= 0) return;
+  public record(deltaMs: number): boolean {
+    if (!Number.isFinite(deltaMs) || deltaMs <= 0) return false;
     if (this.warmupSeen < this.warmupTarget) {
       this.warmupSeen++;
-      return;
+      return false;
     }
     if (this.samples.length >= this.maxSamples) {
       this.samples.shift();
     }
     this.samples.push(deltaMs);
+    return true;
   }
 
   public reset(): void {
@@ -182,5 +191,60 @@ export class FrameTimeRecorder {
       fps: medianMs > 0 ? Number((1000 / medianMs).toFixed(1)) : 0,
       overBudgetPct: Number(((overBudget / n) * 100).toFixed(1)),
     };
+  }
+}
+
+/** Asynchronous GPU timings for the full render, when supported by the browser. */
+export class RenderGpuTimer {
+  private readonly extension: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
+  private readonly pending: WebGLQuery[] = [];
+  private readonly samples = new FrameTimeRecorder(0);
+  private active: WebGLQuery | null = null;
+
+  constructor(private readonly gl: WebGL2RenderingContext) {
+    this.extension = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  }
+
+  public beginFrame(measuring: boolean): void {
+    const ext = this.extension;
+    if (!ext || !measuring) return;
+    this.collect();
+    if (this.pending.length >= 8) return;
+    this.active = this.gl.createQuery();
+    if (this.active) this.gl.beginQuery(ext.TIME_ELAPSED_EXT, this.active);
+  }
+
+  public endFrame(): void {
+    if (!this.extension || !this.active) return;
+    this.gl.endQuery(this.extension.TIME_ELAPSED_EXT);
+    this.pending.push(this.active);
+    this.active = null;
+  }
+
+  public getStats(): FrameTimeStats | null {
+    this.collect();
+    const stats = this.samples.getStats();
+    return stats.sampleCount ? stats : null;
+  }
+
+  public reset(): void {
+    for (const query of this.pending) this.gl.deleteQuery(query);
+    this.pending.length = 0;
+    this.samples.reset();
+  }
+
+  private collect(): void {
+    const ext = this.extension;
+    if (!ext) return;
+    const disjoint = this.gl.getParameter(ext.GPU_DISJOINT_EXT);
+    while (this.pending.length) {
+      const query = this.pending[0];
+      if (!disjoint && !this.gl.getQueryParameter(query, this.gl.QUERY_RESULT_AVAILABLE)) break;
+      if (!disjoint) {
+        this.samples.record(this.gl.getQueryParameter(query, this.gl.QUERY_RESULT) / 1e6);
+      }
+      this.gl.deleteQuery(query);
+      this.pending.shift();
+    }
   }
 }

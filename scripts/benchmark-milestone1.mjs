@@ -6,9 +6,26 @@ import { spawn } from 'node:child_process';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
-const OUT_DIR = path.join(ROOT_DIR, 'benchmark-results', 'milestone1');
+const OUT_DIR = path.join(ROOT_DIR, 'benchmark-results', 'milestone1-followup');
 const VIEWPORT = { width: 1920, height: 1080 };
-const MODES = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ['baseline', 'msaa', 'gtao'];
+const PROFILES = new Map([
+  ['baseline', 'render=baseline'],
+  ['msaa', 'render=msaa'],
+  ['gtao', 'render=gtao'],
+  ['msaa-gtao', 'render=msaa-gtao'],
+  ['msaa2', 'render=msaa&msaa=2'],
+  ['depth-resolve', 'render=msaa&resolveDepth=1'],
+  ['bloom-off', 'render=msaa&bloom=0'],
+  ['bloom-half', 'render=msaa&bloomScale=0.5'],
+  ['floor-contact', 'render=msaa&floorContactShadows=1'],
+]);
+const args = process.argv.slice(2);
+const trialArg = args.find((arg) => arg.startsWith('--trials='));
+const trialCount = trialArg ? Number(trialArg.slice('--trials='.length)) : 3;
+const requestedModes = args.filter((arg) => arg !== trialArg);
+const modes = requestedModes.length
+  ? requestedModes
+  : ['msaa', 'msaa2', 'depth-resolve', 'bloom-off', 'bloom-half', 'floor-contact'];
 const BASE_CDP_PORT = Number(process.env.CDP_PORT || 9340);
 
 const BROWSER_CANDIDATES = [
@@ -124,10 +141,10 @@ function createCdpClient(wsUrl) {
 }
 
 async function runInBrowserSession(browserPath, cdpPort, pageUrl, fn) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lanternhold-m1-'));
+  const tempDir = fs.realpathSync(os.tmpdir());
+  const userDataDir = fs.mkdtempSync(path.join(tempDir, 'lanternhold-m1-'));
   const launchArgs = [
     '--headless=new',
-    '--no-sandbox',
     `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${userDataDir}`,
     `--window-size=${VIEWPORT.width},${VIEWPORT.height}`,
@@ -140,7 +157,7 @@ async function runInBrowserSession(browserPath, cdpPort, pageUrl, fn) {
   }
   launchArgs.push(pageUrl);
 
-  const browser = spawn(browserPath, launchArgs, { stdio: 'ignore' });
+  const browser = spawn(browserPath, launchArgs, { stdio: 'ignore', windowsHide: true });
   try {
     const wsUrl = await waitForCdp(cdpPort, pageUrl);
     const { ws, send } = await createCdpClient(wsUrl);
@@ -159,7 +176,9 @@ async function runInBrowserSession(browserPath, cdpPort, pageUrl, fn) {
     browser.kill();
     await new Promise((r) => setTimeout(r, 250));
     try {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+      if (path.dirname(fs.realpathSync(userDataDir)) === tempDir) {
+        fs.rmSync(userDataDir, { recursive: true, force: true });
+      }
     } catch {
       // Ignore transient Windows file lock
     }
@@ -188,7 +207,7 @@ async function evaluateWithRetry(send, expression, timeoutMs = 6000) {
   }
 }
 
-// Deterministic Hub combat frame matching scripts/capture-screenshot.mjs for pixel-aligned A/B shots
+// Set up the Hub combat shot with scripted simulation steps, then resume native frames for timing.
 async function prepareHubCombatFrame() {
   const deadline = performance.now() + 5000;
   while (!document.querySelector('#btn-start')) {
@@ -205,6 +224,7 @@ async function prepareHubCombatFrame() {
   };
   Object.defineProperty(document, 'pointerLockElement', { get: () => (locked ? viewport : null) });
 
+  const nativeRaf = window.requestAnimationFrame.bind(window);
   let nextFrame;
   let timestamp = performance.now();
   window.requestAnimationFrame = (callback) => {
@@ -285,53 +305,73 @@ async function prepareHubCombatFrame() {
   key('Space', true);
   advance(1, 1000 / 30);
   key('Space', false);
-  return window.__lanternholdBench?.getReport?.() ?? null;
+  window.__resumeHubBenchmark = () => {
+    window.requestAnimationFrame = nativeRaf;
+    nativeRaf(nextFrame);
+    delete window.__resumeHubBenchmark;
+  };
 }
 
-// Real requestAnimationFrame benchmark in the Vault combat arena (repeatable route)
-async function runVaultCombatBenchmark() {
+// Measure combat on the browser's real requestAnimationFrame loop.
+async function runCombatBenchmark(arena) {
   const deadline = performance.now() + 5000;
   while (!window.__lanternholdBench) {
     if (performance.now() >= deadline) throw new Error('__lanternholdBench handle not available');
     await new Promise((r) => setTimeout(r, 50));
   }
 
-  window.__lanternholdBench.enterVaultBenchmark();
-  window.__lanternholdBench.resetFrameTime();
-
   const key = (code, down) =>
     window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code }));
-
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const move = async (ms, ...keys) => {
+    for (const code of keys) key(code, true);
+    await sleep(ms);
+    for (const code of keys) key(code, false);
+  };
+  const look = (movementX) => document.dispatchEvent(new MouseEvent('mousemove', { movementX }));
 
-  // Repeatable 3.6s Vault combat route running on the real browser rAF loop
-  key('KeyW', true);
-  await sleep(650);
-  key('KeyW', false);
+  if (arena === 'vault') window.__lanternholdBench.enterVaultBenchmark();
+  else window.__resumeHubBenchmark();
+  await sleep(500);
+  window.__lanternholdBench.resetFrameTime();
 
-  key('KeyA', true);
-  key('Space', true);
-  await sleep(800);
-  key('KeyA', false);
-  key('Space', false);
-
-  key('KeyD', true);
-  key('Space', true);
-  await sleep(1100);
-  key('KeyD', false);
-  key('Space', false);
-
-  key('KeyA', true);
-  await sleep(800);
-  key('KeyA', false);
-  await sleep(250);
-
-  return window.__lanternholdBench.getReport();
+  if (arena === 'hub') {
+    const start = performance.now();
+    let previousYaw = 0;
+    await new Promise((resolve) => {
+      const pan = (now) => {
+        const time = Math.max(0, now - start);
+        const yaw = 180 * Math.sin(time / 1600);
+        look(yaw - previousYaw);
+        previousYaw = yaw;
+        if (time >= 7200) resolve();
+        else requestAnimationFrame(pan);
+      };
+      requestAnimationFrame(pan);
+    });
+  } else {
+    await move(650, 'KeyW');
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await move(1000, 'KeyA', 'Space');
+      await move(1100, 'KeyD', 'Space');
+      await move(900, 'KeyA');
+      await sleep(275);
+    }
+  }
+  const report = window.__lanternholdBench.getReport();
+  if (report.mode !== 'playing' || report.frameTime.sampleCount === 0) {
+    throw new Error(`${arena} trial ended in ${report.mode} with ${report.frameTime.sampleCount} samples`);
+  }
+  return report;
 }
 
 if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
   console.error('Missing dist/index.html. Run "npm run build" first.');
   process.exit(1);
+}
+if (!Number.isInteger(trialCount) || trialCount < 1 || trialCount > 10
+    || modes.some((mode) => !PROFILES.has(mode)) || new Set(modes).size !== modes.length) {
+  throw new Error(`Usage: npm run benchmark:m1 -- [--trials=1–10] [${[...PROFILES.keys()].join(' | ')} ...]`);
 }
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -339,90 +379,54 @@ const browserPath = findBrowser();
 const { server, port } = await startServer();
 
 const results = [];
-let portOffset = 0;
+const reportPath = path.join(OUT_DIR, 'report.json');
 
 try {
-  for (const mode of MODES) {
-    const query = `?render=${encodeURIComponent(mode)}&dpr=1`;
-    const pageUrl = `http://127.0.0.1:${port}/${query}`;
-    console.log(`\n=== Milestone 1 [${mode}] (${VIEWPORT.width}x${VIEWPORT.height} @ 1x) ===`);
-
-    // 1. Same-camera Hub combat screenshot
-    const hubShotPath = path.join(OUT_DIR, `hub-${mode}.png`);
-    const hubReport = await runInBrowserSession(
-      browserPath,
-      BASE_CDP_PORT + portOffset++,
-      pageUrl,
-      async (send) => {
-        const rep = await evaluateWithRetry(send, `(${prepareHubCombatFrame.toString()})()`);
-        const shot = await send('Page.captureScreenshot', { format: 'png' });
-        fs.writeFileSync(hubShotPath, Buffer.from(shot.data, 'base64'));
-        return rep;
-      },
-    );
-    console.log(`  Saved Hub A/B shot:   ${path.relative(ROOT_DIR, hubShotPath)}`);
-
-    // 2. Real-rAF Vault combat frame-time benchmark + screenshot
-    const vaultShotPath = path.join(OUT_DIR, `vault-${mode}.png`);
-    const vaultReport = await runInBrowserSession(
-      browserPath,
-      BASE_CDP_PORT + portOffset++,
-      pageUrl,
-      async (send) => {
-        const rep = await evaluateWithRetry(send, `(${runVaultCombatBenchmark.toString()})()`, 12000);
-        const shot = await send('Page.captureScreenshot', { format: 'png' });
-        fs.writeFileSync(vaultShotPath, Buffer.from(shot.data, 'base64'));
-        return rep;
-      },
-    );
-    console.log(`  Saved Vault A/B shot: ${path.relative(ROOT_DIR, vaultShotPath)}`);
-    console.log(
-      `  Vault rAF: median=${vaultReport.frameTime.medianMs}ms, p95=${vaultReport.frameTime.p95Ms}ms, ` +
-        `fps=${vaultReport.frameTime.fps}, over16.7ms=${vaultReport.frameTime.overBudgetPct}%, ` +
-        `calls=${vaultReport.renderInfo.calls}, tris=${vaultReport.renderInfo.triangles}`,
-    );
-
-    results.push({
-      mode,
-      hubScreenshot: path.relative(ROOT_DIR, hubShotPath),
-      vaultScreenshot: path.relative(ROOT_DIR, vaultShotPath),
-      hubRenderInfo: hubReport?.renderInfo ?? null,
-      vaultReport,
-    });
-  }
-
-  const reportPath = path.join(OUT_DIR, 'report.json');
-  fs.writeFileSync(
-    reportPath,
-    JSON.stringify(
-      {
-        generatedAt: new Date().toISOString(),
-        viewport: VIEWPORT,
-        pixelRatio: 1,
-        results,
-      },
-      null,
-      2,
-    ),
-  );
-
-  const baselineMedian = results.find((r) => r.mode === 'baseline')?.vaultReport?.frameTime?.medianMs ?? null;
-  console.log('\n=== Milestone 1 Summary (Vault Combat, 1920x1080 @ 1x) ===');
-  if (results[0]?.vaultReport?.gpu) {
-    console.log(`GPU: ${results[0].vaultReport.gpu.renderer} (${results[0].vaultReport.gpu.vendor})`);
-  }
-  console.log('| Mode | Samples | Median (ms) | p95 (ms) | FPS | >16.7ms | Draw Calls | Triangles | Delta vs Baseline |');
-  console.log('| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
-  for (const r of results) {
-    const ft = r.vaultReport.frameTime;
-    const ri = r.vaultReport.renderInfo;
-    const delta =
-      baselineMedian !== null && r.mode !== 'baseline'
-        ? `${ft.medianMs - baselineMedian >= 0 ? '+' : ''}${(ft.medianMs - baselineMedian).toFixed(2)} ms`
-        : '—';
-    console.log(
-      `| ${r.mode} | ${ft.sampleCount} | ${ft.medianMs.toFixed(2)} | ${ft.p95Ms.toFixed(2)} | ${ft.fps.toFixed(1)} | ${ft.overBudgetPct.toFixed(1)}% | ${ri.calls} | ${ri.triangles} | ${delta} |`,
-    );
+  let session = 0;
+  for (let trial = 0; trial < trialCount; trial++) {
+    // Alternate profile order to reduce bias from temperature or background load.
+    const trialModes = trial % 2 ? [...modes].reverse() : modes;
+    for (const mode of trialModes) {
+      const pageUrl = `http://127.0.0.1:${port}/?bench=1&dpr=1&${PROFILES.get(mode)}`;
+      for (const arena of ['hub', 'vault']) {
+        const screenshot = trial === 0 ? path.join(OUT_DIR, `${arena}-${mode}.png`) : null;
+        const report = await runInBrowserSession(browserPath, BASE_CDP_PORT + session++, pageUrl, async (send) => {
+          const capture = async () => {
+            const shot = await send('Page.captureScreenshot', { format: 'png' });
+            fs.writeFileSync(screenshot, Buffer.from(shot.data, 'base64'));
+          };
+          if (arena === 'hub') {
+            await evaluateWithRetry(send, `(${prepareHubCombatFrame.toString()})()`);
+            if (screenshot) await capture();
+          }
+          const result = await evaluateWithRetry(send, `(${runCombatBenchmark.toString()})(${JSON.stringify(arena)})`);
+          if (arena === 'vault' && screenshot) await capture();
+          return result;
+        });
+        results.push({
+          trial: trial + 1,
+          mode,
+          arena,
+          screenshot: screenshot ? path.relative(ROOT_DIR, screenshot) : null,
+          report,
+        });
+        const { frameTime, gpuFrameTime, shadowRefreshes, renderInfo } = report;
+        console.log(
+          `Trial ${trial + 1}/${trialCount} ${mode} ${arena} | ${frameTime.sampleCount} frames | `
+          + `rAF p50/p95 ${frameTime.medianMs}/${frameTime.p95Ms} ms | GPU p50/p95 `
+          + `${gpuFrameTime ? `${gpuFrameTime.medianMs}/${gpuFrameTime.p95Ms} ms` : 'unavailable'} | `
+          + `last-frame calls ${renderInfo.calls} | shadow refreshes ${shadowRefreshes.hub}/${shadowRefreshes.vault}`,
+        );
+        fs.writeFileSync(reportPath, JSON.stringify({
+          generatedAt: new Date().toISOString(),
+          viewport: VIEWPORT,
+          pixelRatio: 1,
+          trialCount,
+          modes,
+          results,
+        }, null, 2));
+      }
+    }
   }
   console.log(`\nFull report saved to: ${path.relative(ROOT_DIR, reportPath)}`);
 } finally {

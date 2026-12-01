@@ -109,6 +109,7 @@ export abstract class Enemy {
   protected investigateTimer = 0;
   protected animTime = Math.random() * Math.PI * 2;
   private defeatEmitted = false;
+  private readonly contactShadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
   constructor(params: {
     id: string;
@@ -167,7 +168,7 @@ export abstract class Enemy {
 
     // Grounded soft contact shadow under the enemy's feet
     const shadowSize = params.collisionRadius * 3.1;
-    const contactShadow = new THREE.Mesh(
+    this.contactShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(shadowSize, shadowSize),
       new THREE.MeshBasicMaterial({
         map: getEnemyContactShadowTex(),
@@ -175,9 +176,15 @@ export abstract class Enemy {
         depthWrite: false,
       }),
     );
-    contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = 0.025;
-    this.visualRoot.add(contactShadow);
+    this.contactShadow.rotation.x = -Math.PI / 2;
+    this.contactShadow.position.y = 0.025;
+    this.visualRoot.add(this.contactShadow);
+  }
+
+  public enableFloorContactShadow(): void {
+    this.group.add(this.contactShadow);
+    this.contactShadow.scale.setScalar(this.baseScale);
+    this.contactShadow.material.opacity = 0.8;
   }
 
   public get isAlive(): boolean {
@@ -236,6 +243,10 @@ export abstract class Enemy {
       this.visualRoot.position.y = Math.sin(progress * Math.PI) * 0.85;
       const s = Math.max(0.01, 1 - Math.max(0, (progress - 0.65) / 0.35));
       this.visualRoot.scale.setScalar(this.baseScale * s);
+      if (this.contactShadow.parent === this.group) {
+        this.contactShadow.scale.setScalar(this.baseScale * s);
+        this.contactShadow.material.opacity = 0.8 * (1 - progress);
+      }
 
       if (progress >= 1) {
         this.removed = true;

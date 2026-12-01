@@ -149,10 +149,6 @@ export class DoorGate {
     return this.isOpen;
   }
 
-  public get isMoving(): boolean {
-    return Math.abs(this.openProgress - (this.isOpen ? 1 : 0)) >= 0.001;
-  }
-
   public setOpen(open: boolean, instant = false): void {
     this.isOpen = open;
     this.collider.active = !open;
@@ -162,9 +158,9 @@ export class DoorGate {
     }
   }
 
-  public step(dt: number): void {
+  public step(dt: number): boolean {
     const target = this.isOpen ? 1 : 0;
-    if (Math.abs(this.openProgress - target) < 0.001) return;
+    if (this.openProgress === target) return false;
     const speed = 1.65;
     if (this.openProgress < target) {
       this.openProgress = Math.min(1, this.openProgress + dt * speed);
@@ -172,6 +168,7 @@ export class DoorGate {
       this.openProgress = Math.max(0, this.openProgress - dt * speed);
     }
     this.panel.position.y = this.height * 0.5 + this.openProgress * (this.height - 0.15);
+    return true;
   }
 }
 
