@@ -10,6 +10,8 @@ const HOT_CRYSTAL_COLOR = new THREE.Color(0xff4c24);
 const COOL_CRYSTAL_EMISSIVE = new THREE.Color(0xf59b14);
 const HOT_CRYSTAL_EMISSIVE = new THREE.Color(0xff2a00);
 const RIFLE_REST = new THREE.Vector3(0.34, -0.285, -0.55);
+const RIFLE_BARREL_LOCAL_Y = 0.025;
+const RIFLE_AIM_CONVERGENCE_METERS = 4.5;
 
 function chamferedSection(width: number, height: number, length: number, chamfer: number) {
   const x = width / 2;
@@ -121,8 +123,15 @@ export class Player {
 
   private createLanternRifleViewModel(): THREE.Group {
     const group = new THREE.Group();
-    // Classic 3/4 angled hero profile matching demo.jpg
-    group.rotation.set(0.04, 0.25, 0.035);
+    // Converge the barrel axis onto the center-screen crosshair ray at a natural combat distance
+    // so the firing bolt exits cleanly along the barrel line while keeping a 3/4 hero profile.
+    const dx = -RIFLE_REST.x;
+    const dy = -(RIFLE_REST.y + RIFLE_BARREL_LOCAL_Y);
+    const dz = -RIFLE_AIM_CONVERGENCE_METERS - RIFLE_REST.z;
+    const aimYaw = Math.atan2(-dx, -dz);
+    const aimPitch = Math.atan2(dy, Math.hypot(dx, dz));
+    group.rotation.order = 'YXZ';
+    group.rotation.set(aimPitch, aimYaw, 0.025);
 
     const bodyMat = new THREE.MeshStandardMaterial({
       color: 0x7388a8,
