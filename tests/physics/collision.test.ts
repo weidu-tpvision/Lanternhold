@@ -74,4 +74,14 @@ describe('Moving against solid bodies', () => {
       clearance - 1e-6,
     );
   });
+
+  it('slides along a patrol boundary without pushing back into another body', () => {
+    const bounds = { minX: 0, maxX: 8, minZ: -8, maxZ: 8 };
+    const body = { x: 0.4, z: 0, radius: 0.5 };
+    const result = moveWithSlide(0, 0.93, 0, -0.075, 0.5, [], [body], bounds);
+
+    expect(result.x).toBe(0);
+    expect(result.z).toBeLessThan(0.93);
+    expect(Math.hypot(result.x - body.x, result.z - body.z)).toBeGreaterThanOrEqual(1 - 1e-6);
+  });
 });

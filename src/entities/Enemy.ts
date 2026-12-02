@@ -377,17 +377,10 @@ export abstract class Enemy {
       this.radius,
       ctx.colliders,
       this.collisionBodies,
+      this.zone,
     );
-
-    const x = this.zone ? Math.max(this.zone.minX, Math.min(this.zone.maxX, moved.x)) : moved.x;
-    const z = this.zone ? Math.max(this.zone.minZ, Math.min(this.zone.maxZ, moved.z)) : moved.z;
-    if (
-      !ctx.playerAlive ||
-      Math.hypot(x - ctx.playerX, z - ctx.playerZ) >= this.radius + PLAYER.radius - 1e-6
-    ) {
-      this.x = x;
-      this.z = z;
-    }
+    this.x = moved.x;
+    this.z = moved.z;
 
     this.faceToward(nextPt.x, nextPt.z, ctx.dt);
   }

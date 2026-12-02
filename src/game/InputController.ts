@@ -11,6 +11,11 @@ export interface InputControllerCallbacks {
   onUnlockAudio: () => void;
 }
 
+interface PendingPlayRequest {
+  prepare?: () => void;
+  waitForErrorEvent?: boolean;
+}
+
 /**
  * Owns browser keyboard, mouse, wheel, and Pointer Lock input state for gameplay.
  */
@@ -21,7 +26,7 @@ export class InputController {
   private readonly wheelMove = new WheelMoveController();
   private fireHeld = false;
   private interactRequested = false;
-  private pendingPlay?: { prepare?: () => void };
+  private pendingPlay?: PendingPlayRequest;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -126,9 +131,14 @@ export class InputController {
       { signal },
     );
 
-    document.addEventListener('pointerlockerror', () => this.handlePointerLockFailure(), {
-      signal,
-    });
+    document.addEventListener(
+      'pointerlockerror',
+      () => {
+        const request = this.pendingPlay;
+        if (request?.waitForErrorEvent) this.handlePointerLockFailure(request);
+      },
+      { signal },
+    );
 
     document.addEventListener(
       'mousemove',
@@ -141,10 +151,8 @@ export class InputController {
     );
   }
 
-  private requestCanvasPointerLock(
-    request: { prepare?: () => void },
-    allowUnadjusted: boolean,
-  ): void {
+  private requestCanvasPointerLock(request: PendingPlayRequest, allowUnadjusted: boolean): void {
+    request.waitForErrorEvent = false;
     const onResolved = () => {
       if (this.pendingPlay !== request) return;
       if (document.pointerLockElement === this.canvas) {
@@ -164,8 +172,12 @@ export class InputController {
             unadjustedMovement: true,
           })
         : this.canvas.requestPointerLock();
-      // Older browsers return void and notify through the document events.
-      result?.then(onResolved, (error: unknown) => {
+      if (!result) {
+        // Legacy implementations report failures only through the document event.
+        request.waitForErrorEvent = true;
+        return;
+      }
+      result.then(onResolved, (error: unknown) => {
         if (
           allowUnadjusted &&
           this.pendingPlay === request &&
@@ -190,7 +202,7 @@ export class InputController {
     if (this.pendingPlay) return;
     this.callbacks.onUnlockAudio();
     this.callbacks.onPointerLockMessage('');
-    const request = { prepare };
+    const request: PendingPlayRequest = { prepare };
     this.pendingPlay = request;
     if (document.pointerLockElement === this.canvas) {
       this.finishStartOrResume();

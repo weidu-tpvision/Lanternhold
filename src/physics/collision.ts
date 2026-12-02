@@ -147,6 +147,7 @@ export function resolveCircleVsAABBs(
 /**
  * Move a circle by (dx, dz) with automatic substepping so fast movement
  * cannot tunnel through walls or bodies, and smooth sliding along corners.
+ * Optional bounds constrain the center of the moving circle.
  */
 export function moveWithSlide(
   x: number,
@@ -156,25 +157,41 @@ export function moveWithSlide(
   radius: number,
   colliders: readonly BoxCollider2D[],
   bodies: readonly CircleCollider2D[] = [],
+  bounds?: Pick<BoxCollider2D, 'minX' | 'maxX' | 'minZ' | 'maxZ'>,
 ): Vec2XZ {
   const dist = Math.hypot(dx, dz);
   const maxStep = Math.max(radius * 0.45, 0.05);
   const steps = Math.max(1, Math.ceil(dist / maxStep));
   const stepX = dx / steps;
   const stepZ = dz / steps;
+  const maxAttempts = bounds ? 8 : 5;
 
   let position = { x, z };
 
   for (let s = 0; s < steps; s++) {
-    let next = resolveCircleVsAABBs(position.x + stepX, position.z + stepZ, radius, colliders);
-    // Alternate corrections so being squeezed next to a wall cannot push an actor through it.
-    for (let attempt = 0; attempt <= 4; attempt++) {
+    let candidateX = position.x + stepX;
+    let candidateZ = position.z + stepZ;
+    // Alternate corrections, and keep the previous position if they cannot agree.
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (bounds) {
+        candidateX = Math.max(bounds.minX, Math.min(bounds.maxX, candidateX));
+        candidateZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, candidateZ));
+      }
+      const next = resolveCircleVsAABBs(candidateX, candidateZ, radius, colliders);
       const separated = resolveCircleVsBodies(next, position, radius, bodies);
-      if (!separated) {
+      if (
+        !separated &&
+        (!bounds ||
+          (next.x >= bounds.minX &&
+            next.x <= bounds.maxX &&
+            next.z >= bounds.minZ &&
+            next.z <= bounds.maxZ))
+      ) {
         position = next;
         break;
       }
-      if (attempt < 4) next = resolveCircleVsAABBs(separated.x, separated.z, radius, colliders);
+      candidateX = separated?.x ?? next.x;
+      candidateZ = separated?.z ?? next.z;
     }
   }
 
