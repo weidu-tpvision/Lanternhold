@@ -13,6 +13,7 @@ import type { InteractTarget } from './entities/Interactables';
 import { Player, type MovementInput } from './entities/Player';
 import type { EncounterId } from './game/Encounter';
 import type { GuardianChargeEvent } from './game/GuardianCharge';
+import { MouseLookFilter } from './game/MouseLookFilter';
 import {
   FrameTimeRecorder,
   parseRenderProfile,
@@ -113,6 +114,7 @@ export class Game {
 
   private readonly keysDown = new Set<string>();
   private readonly eventsAbort = new AbortController();
+  private readonly mouseLookFilter = new MouseLookFilter();
   private fireHeld = false;
   private interactRequested = false;
 
@@ -562,10 +564,12 @@ export class Game {
       () => {
         const locked = document.pointerLockElement === this.canvas;
         if (locked) {
+          this.mouseLookFilter.onPointerLocked();
           if (this.pendingPlay) this.finishStartOrResume();
           else if (this.mode !== 'playing') document.exitPointerLock();
-        } else if (this.mode === 'playing') {
-          this.pauseGame();
+        } else {
+          this.mouseLookFilter.reset();
+          if (this.mode === 'playing') this.pauseGame();
         }
       },
       { signal },
@@ -578,12 +582,51 @@ export class Game {
       (event) => {
         if (this.mode !== 'playing') return;
         if (document.pointerLockElement !== this.canvas) return;
-        const dx = Math.max(-180, Math.min(180, event.movementX));
-        const dy = Math.max(-180, Math.min(180, event.movementY));
-        this.player.applyLookDelta(dx, dy, this.settings.sensitivity);
+        this.mouseLookFilter.push(event.movementX, event.movementY, event.isTrusted);
       },
       { signal },
     );
+  }
+
+  private requestCanvasPointerLock(
+    request: { prepare?: () => void },
+    allowUnadjusted: boolean,
+  ): void {
+    const onResolved = () => {
+      if (this.pendingPlay !== request) return;
+      if (document.pointerLockElement === this.canvas) {
+        this.finishStartOrResume();
+      } else {
+        this.handlePointerLockFailure(request);
+      }
+    };
+
+    try {
+      const result = allowUnadjusted
+        ? (this.canvas.requestPointerLock as (options?: { unadjustedMovement?: boolean }) => Promise<void> | void)({
+            unadjustedMovement: true,
+          })
+        : this.canvas.requestPointerLock();
+      // Older browsers return void and notify through the document events.
+      result?.then(onResolved, (error: unknown) => {
+        if (
+          allowUnadjusted &&
+          this.pendingPlay === request &&
+          error instanceof DOMException &&
+          error.name === 'NotSupportedError'
+        ) {
+          this.requestCanvasPointerLock(request, false);
+          return;
+        }
+        this.handlePointerLockFailure(request);
+      });
+    } catch {
+      if (allowUnadjusted && this.pendingPlay === request) {
+        this.requestCanvasPointerLock(request, false);
+        return;
+      }
+      this.handlePointerLockFailure(request);
+    }
   }
 
   private startOrResume(prepare?: () => void): void {
@@ -597,23 +640,7 @@ export class Game {
       return;
     }
 
-    try {
-      const result = this.canvas.requestPointerLock();
-      // Older browsers return void and notify through the document events.
-      result?.then(
-        () => {
-          if (this.pendingPlay !== request) return;
-          if (document.pointerLockElement === this.canvas) {
-            this.finishStartOrResume();
-          } else {
-            this.handlePointerLockFailure(request);
-          }
-        },
-        () => this.handlePointerLockFailure(request),
-      );
-    } catch {
-      this.handlePointerLockFailure(request);
-    }
+    this.requestCanvasPointerLock(request, true);
   }
 
   private handlePointerLockFailure(request = this.pendingPlay): void {
@@ -649,6 +676,7 @@ export class Game {
 
   private pauseGame(): void {
     this.stopRunClock();
+    this.mouseLookFilter.reset();
     this.keysDown.clear();
     this.fireHeld = false;
     this.interactRequested = false;
@@ -1127,6 +1155,10 @@ export class Game {
 
     if (this.mode === 'playing') {
       this.advanceRunClock(timestamp);
+      const look = this.mouseLookFilter?.consume(clampedDt);
+      if (look && (look.dx !== 0 || look.dy !== 0)) {
+        this.player.applyLookDelta(look.dx, look.dy, this.settings.sensitivity);
+      }
       this.accumulator += clampedDt;
       const input = this.readMovementInput();
       while (this.accumulator >= SIMULATION.fixedStepSeconds && this.mode === 'playing') {
