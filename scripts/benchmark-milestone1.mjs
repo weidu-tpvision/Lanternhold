@@ -156,6 +156,8 @@ async function runInBrowserSession(browserPath, cdpPort, pageUrl, fn) {
   ];
   if (process.platform === 'win32') {
     launchArgs.push('--use-gl=angle', '--use-angle=d3d11');
+  } else if (process.platform === 'linux') {
+    launchArgs.push('--use-gl=angle', '--use-angle=vulkan');
   }
   launchArgs.push(pageUrl);
 
