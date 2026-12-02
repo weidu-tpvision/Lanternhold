@@ -67,6 +67,18 @@ export class HudAndMenus {
   private starToastTimer = 0;
   private eventToastTimer = 0;
 
+  private lastHealthPct = -1;
+  private lastHealthCeil = -1;
+  private lastHeatPct = -1;
+  private lastOverheated: boolean | null = null;
+  private lastHeatStatus = '';
+  private lastHeatHot: boolean | null = null;
+  private lastDashOffset = '';
+  private lastStars = -1;
+  private lastObjective = '';
+  private lastInteractPrompt: string | null | undefined = undefined;
+  private lastInteractLocked: boolean | null = null;
+
   constructor(root: HTMLElement, initialSettings: UserSettings, callbacks: UiCallbacks) {
     this.root = root;
     this.settings = { ...initialSettings };
@@ -470,6 +482,10 @@ export class HudAndMenus {
     }
   }
 
+  public isMinimapVisible(): boolean {
+    return this.minimap.isVisible;
+  }
+
   public toggleMinimap(): void {
     this.minimap.toggle();
   }
@@ -480,32 +496,66 @@ export class HudAndMenus {
 
   public updateHud(state: HudState): void {
     const hpPct = Math.max(0, Math.min(100, (state.health / PLAYER.maxHealth) * 100));
-    this.healthFillEl.style.width = `${hpPct}%`;
-    this.healthTextEl.textContent = `${Math.ceil(state.health)} / ${PLAYER.maxHealth}`;
+    if (hpPct !== this.lastHealthPct) {
+      this.lastHealthPct = hpPct;
+      this.healthFillEl.style.width = `${hpPct}%`;
+    }
+    const hpCeil = Math.ceil(state.health);
+    if (hpCeil !== this.lastHealthCeil) {
+      this.lastHealthCeil = hpCeil;
+      this.healthTextEl.textContent = `${hpCeil} / ${PLAYER.maxHealth}`;
+    }
 
     const heatPct = Math.max(0, Math.min(100, state.heatRatio * 100));
-    this.heatFillEl.style.width = `${heatPct}%`;
-    this.heatFillEl.classList.toggle('overheated', state.overheated);
-    this.heatStatusEl.textContent = state.overheated
+    if (heatPct !== this.lastHeatPct) {
+      this.lastHeatPct = heatPct;
+      this.heatFillEl.style.width = `${heatPct}%`;
+    }
+    if (state.overheated !== this.lastOverheated) {
+      this.lastOverheated = state.overheated;
+      this.heatFillEl.classList.toggle('overheated', state.overheated);
+      this.heatArcEl.classList.toggle('overheated', state.overheated);
+    }
+    const heatStatus = state.overheated
       ? 'COOLING...'
       : heatPct > 65
         ? 'HOT!'
         : 'READY';
-    this.heatStatusEl.classList.toggle('status-hot', state.overheated || heatPct > 65);
+    if (heatStatus !== this.lastHeatStatus) {
+      this.lastHeatStatus = heatStatus;
+      this.heatStatusEl.textContent = heatStatus;
+    }
+    const heatHot = state.overheated || heatPct > 65;
+    if (heatHot !== this.lastHeatHot) {
+      this.lastHeatHot = heatHot;
+      this.heatStatusEl.classList.toggle('status-hot', heatHot);
+    }
 
-    const dashOffset = HEAT_ARC_CIRCUMFERENCE * (1 - state.heatRatio);
-    this.heatArcEl.style.strokeDashoffset = dashOffset.toFixed(2);
-    this.heatArcEl.classList.toggle('overheated', state.overheated);
+    const dashOffset = (HEAT_ARC_CIRCUMFERENCE * (1 - state.heatRatio)).toFixed(2);
+    if (dashOffset !== this.lastDashOffset) {
+      this.lastDashOffset = dashOffset;
+      this.heatArcEl.style.strokeDashoffset = dashOffset;
+    }
 
-    this.starsEl.textContent = String(state.stars);
-    this.objectiveEl.textContent = state.objectiveText;
+    if (state.stars !== this.lastStars) {
+      this.lastStars = state.stars;
+      this.starsEl.textContent = String(state.stars);
+    }
+    if (state.objectiveText !== this.lastObjective) {
+      this.lastObjective = state.objectiveText;
+      this.objectiveEl.textContent = state.objectiveText;
+    }
 
-    if (state.interactPrompt) {
-      this.interactPromptEl.textContent = state.interactPrompt;
-      this.interactPromptEl.classList.toggle('locked', state.interactLocked);
-      this.interactPromptEl.classList.remove('hidden');
-    } else {
-      this.interactPromptEl.classList.add('hidden');
+    if (state.interactPrompt !== this.lastInteractPrompt || state.interactLocked !== this.lastInteractLocked) {
+      this.lastInteractPrompt = state.interactPrompt;
+      this.lastInteractLocked = state.interactLocked;
+      if (state.interactPrompt) {
+        this.interactPromptEl.textContent = state.interactPrompt;
+        this.interactPromptEl.classList.toggle('locked', state.interactLocked);
+        this.interactPromptEl.classList.remove('hidden');
+      } else {
+        this.interactPromptEl.classList.add('hidden');
+      }
     }
   }
 }

@@ -42,7 +42,7 @@ describe('Render pose interpolation', () => {
       readMovementInput: vi.fn(),
       findLookedAtInteractable: () => null,
       updateShadowCasting: vi.fn(),
-      ui: { updateHud: vi.fn(), updateMinimap: vi.fn() },
+      ui: { updateHud: vi.fn(), updateMinimap: vi.fn(), isMinimapVisible: () => true },
       renderer: { clear: vi.fn() },
       composer: { render: vi.fn() },
     });

@@ -3,8 +3,11 @@ import { MEDKIT, PLAYER, SPITTER } from '../config/balance';
 import type { BoxCollider2D } from '../physics/collision';
 import { sweepSegmentVsCircle2D, sweepSegmentVsWalls2D } from '../physics/raycast';
 
+type TracerMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+
 interface TracerBeam {
-  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  mesh: TracerMesh;
+  pool: TracerMesh[];
   life: number;
   maxLife: number;
   initialOpacity: number;
@@ -12,7 +15,7 @@ interface TracerBeam {
 }
 
 interface SparkParticle {
-  mesh: THREE.Mesh;
+  mesh: TracerMesh;
   vx: number;
   vy: number;
   vz: number;
@@ -20,10 +23,27 @@ interface SparkParticle {
   maxLife: number;
 }
 
+const UP_AXIS = new THREE.Vector3(0, 1, 0);
+const SPIKE_DIRS: readonly [number, number, number][] = [
+  [0, 0, 0],
+  [0, 0, Math.PI / 2],
+  [Math.PI / 2, 0, 0],
+  [0, 0, Math.PI / 4],
+  [0, 0, -Math.PI / 4],
+];
+
 export class EffectsManager {
   private readonly scene: THREE.Scene;
   private readonly tracers: TracerBeam[] = [];
   private readonly sparks: SparkParticle[] = [];
+  private readonly boltCorePool: TracerMesh[] = [];
+  private readonly boltHaloPool: TracerMesh[] = [];
+  private readonly spikePool: TracerMesh[] = [];
+  private readonly impactCorePool: TracerMesh[] = [];
+  private readonly sparkPool: TracerMesh[] = [];
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpMid = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
   private readonly sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
   private readonly boltCoreGeo = new THREE.CylinderGeometry(0.012, 0.026, 1, 6);
   private readonly boltHaloGeo = new THREE.CylinderGeometry(0.03, 0.056, 1, 6);
@@ -42,6 +62,20 @@ export class EffectsManager {
     this.scene = scene;
   }
 
+  private acquireMesh(
+    pool: TracerMesh[],
+    geometry: THREE.BufferGeometry,
+    createMaterial: () => THREE.MeshBasicMaterial,
+  ): TracerMesh {
+    const recycled = pool.pop();
+    if (recycled) {
+      recycled.scale.set(1, 1, 1);
+      recycled.rotation.set(0, 0, 0);
+      return recycled;
+    }
+    return new THREE.Mesh(geometry, createMaterial());
+  }
+
   public spawnOrb(x: number, y: number, z: number, dirX: number, dirZ: number): OrbProjectile {
     const mesh = new THREE.Mesh(this.orbGeo, this.orbMat);
     const orb = new OrbProjectile(mesh, x, y, z, dirX, dirZ);
@@ -49,10 +83,11 @@ export class EffectsManager {
     return orb;
   }
 
-  private addTracer(mesh: TracerBeam['mesh'], life: number, baseScaleY = 1): void {
+  private addTracer(mesh: TracerMesh, pool: TracerMesh[], life: number, baseScaleY = 1): void {
     this.scene.add(mesh);
     this.tracers.push({
       mesh,
+      pool,
       life,
       maxLife: life,
       initialOpacity: mesh.material.opacity,
@@ -61,86 +96,104 @@ export class EffectsManager {
   }
 
   public spawnBoltTracer(start: THREE.Vector3, end: THREE.Vector3): void {
-    const dir = new THREE.Vector3().subVectors(end, start);
-    const len = dir.length();
+    this.tmpDir.subVectors(end, start);
+    const len = this.tmpDir.length();
     if (len < 0.05) return;
 
-    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
-    const quat = new THREE.Quaternion().setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      dir.normalize(),
-    );
+    this.tmpMid.addVectors(start, end).multiplyScalar(0.5);
+    this.tmpQuat.setFromUnitVectors(UP_AXIS, this.tmpDir.normalize());
 
     // Tapered bright golden-amber energy beam (wider at muzzle, focused toward impact like demo.jpg)
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0xffd044).multiplyScalar(1.45),
-      transparent: true,
-      opacity: 0.96,
-    });
-    const coreMesh = new THREE.Mesh(this.boltCoreGeo, coreMat);
-    coreMesh.position.copy(mid);
-    coreMesh.quaternion.copy(quat);
+    const coreMesh = this.acquireMesh(
+      this.boltCorePool,
+      this.boltCoreGeo,
+      () =>
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color(0xffd044).multiplyScalar(1.45),
+          transparent: true,
+          opacity: 0.96,
+        }),
+    );
+    coreMesh.material.opacity = 0.96;
+    coreMesh.position.copy(this.tmpMid);
+    coreMesh.quaternion.copy(this.tmpQuat);
     coreMesh.scale.set(1, len, 1);
-    this.addTracer(coreMesh, 0.14, len);
+    this.addTracer(coreMesh, this.boltCorePool, 0.14, len);
 
     // Warm golden outer glow cone
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xff9a1a,
-      transparent: true,
-      opacity: 0.42,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const haloMesh = new THREE.Mesh(this.boltHaloGeo, haloMat);
-    haloMesh.position.copy(mid);
-    haloMesh.quaternion.copy(quat);
+    const haloMesh = this.acquireMesh(
+      this.boltHaloPool,
+      this.boltHaloGeo,
+      () =>
+        new THREE.MeshBasicMaterial({
+          color: 0xff9a1a,
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+    );
+    haloMesh.material.opacity = 0.42;
+    haloMesh.position.copy(this.tmpMid);
+    haloMesh.quaternion.copy(this.tmpQuat);
     haloMesh.scale.set(1, len, 1);
-    this.addTracer(haloMesh, 0.15, len);
+    this.addTracer(haloMesh, this.boltHaloPool, 0.15, len);
   }
 
   public spawnImpactSparks(point: THREE.Vector3, color: number, count = 8): void {
     // Multi-spiked 3D golden-amber starburst flash at impact center (matches demo.jpg)
-    const spikeDirs: [number, number, number][] = [
-      [0, 0, 0],
-      [0, 0, Math.PI / 2],
-      [Math.PI / 2, 0, 0],
-      [0, 0, Math.PI / 4],
-      [0, 0, -Math.PI / 4],
-    ];
-    for (const [rx, ry, rz] of spikeDirs) {
-      const spikeMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color(color).multiplyScalar(1.35),
-        transparent: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const spike = new THREE.Mesh(this.spikeGeo, spikeMat);
+    for (let i = 0; i < SPIKE_DIRS.length; i++) {
+      const [rx, ry, rz] = SPIKE_DIRS[i];
+      const spike = this.acquireMesh(
+        this.spikePool,
+        this.spikeGeo,
+        () =>
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+      );
+      spike.material.color.setHex(color).multiplyScalar(1.35);
+      spike.material.opacity = 0.9;
       spike.position.copy(point);
       spike.rotation.set(rx, ry, rz);
-      this.addTracer(spike, 0.16);
+      this.addTracer(spike, this.spikePool, 0.16);
     }
 
     // Bright glowing central impact core
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: 0xfff0a0,
-      transparent: true,
-      opacity: 0.96,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const core = new THREE.Mesh(this.impactCoreGeo, coreMat);
+    const core = this.acquireMesh(
+      this.impactCorePool,
+      this.impactCoreGeo,
+      () =>
+        new THREE.MeshBasicMaterial({
+          color: 0xfff0a0,
+          transparent: true,
+          opacity: 0.96,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+    );
+    core.material.opacity = 0.96;
     core.position.copy(point);
-    this.addTracer(core, 0.15);
+    this.addTracer(core, this.impactCorePool, 0.15);
 
     // Flying golden diamond sparks
     for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 1,
-      });
-      const mesh = new THREE.Mesh(this.sparkGeo, mat);
+      const mesh = this.acquireMesh(
+        this.sparkPool,
+        this.sparkGeo,
+        () =>
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 1,
+          }),
+      );
+      mesh.material.color.setHex(color);
+      mesh.material.opacity = 1;
       mesh.position.copy(point);
       this.scene.add(mesh);
 
@@ -163,7 +216,7 @@ export class EffectsManager {
       t.life -= dt;
       if (t.life <= 0) {
         this.scene.remove(t.mesh);
-        t.mesh.material.dispose();
+        t.pool.push(t.mesh);
         this.tracers.splice(i, 1);
       } else {
         const ratio = t.life / t.maxLife;
@@ -177,7 +230,7 @@ export class EffectsManager {
       s.life -= dt;
       if (s.life <= 0) {
         this.scene.remove(s.mesh);
-        (s.mesh.material as THREE.Material).dispose();
+        this.sparkPool.push(s.mesh);
         this.sparks.splice(i, 1);
       } else {
         s.vy -= 9.5 * dt;
@@ -185,7 +238,7 @@ export class EffectsManager {
         s.mesh.position.y = Math.max(0.05, s.mesh.position.y + s.vy * dt);
         s.mesh.position.z += s.vz * dt;
         const ratio = Math.min(1, s.life / s.maxLife);
-        (s.mesh.material as THREE.MeshBasicMaterial).opacity = ratio;
+        s.mesh.material.opacity = ratio;
         s.mesh.scale.setScalar(ratio);
       }
     }
@@ -194,19 +247,32 @@ export class EffectsManager {
   public clear(): void {
     for (const t of this.tracers) {
       this.scene.remove(t.mesh);
-      t.mesh.material.dispose();
+      t.pool.push(t.mesh);
     }
     this.tracers.length = 0;
 
     for (const s of this.sparks) {
       this.scene.remove(s.mesh);
-      (s.mesh.material as THREE.Material).dispose();
+      this.sparkPool.push(s.mesh);
     }
     this.sparks.length = 0;
   }
 
   public dispose(): void {
     this.clear();
+    const pools = [
+      this.boltCorePool,
+      this.boltHaloPool,
+      this.spikePool,
+      this.impactCorePool,
+      this.sparkPool,
+    ];
+    for (const pool of pools) {
+      for (const mesh of pool) {
+        mesh.material.dispose();
+      }
+      pool.length = 0;
+    }
     this.sparkGeo.dispose();
     this.boltCoreGeo.dispose();
     this.boltHaloGeo.dispose();

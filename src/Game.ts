@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { SoundEngine } from './audio/SoundEngine';
 import { INTERACT, MEDKIT, RIFLE, SIMULATION, SPITTER, VAULT_GUARDIAN } from './config/balance';
-import { Prowler, Spitter, VaultGuardian, type Enemy } from './entities/Enemy';
+import { Prowler, Spitter, VaultGuardian, type Enemy, type EnemyStepContext } from './entities/Enemy';
 import type { InteractTarget } from './entities/Interactables';
 import { Player, type MovementInput } from './entities/Player';
 import type { EncounterId } from './game/Encounter';
@@ -32,6 +32,7 @@ import {
   type LevelEnemySpec,
 } from './level/LanternholdLevel';
 import { RoomIndirectLight } from './level/RoomIndirectLight';
+import type { BoxCollider2D } from './physics/collision';
 import { rayVsCylinderY, raycastWorld } from './physics/raycast';
 import { HudAndMenus, type ScreenMode } from './ui/HudAndMenus';
 import { RoomColorGradePass } from './vfx/ColorGradePass';
@@ -99,6 +100,11 @@ export class Game {
   private runMetrics!: RunMetrics;
   private readonly clearTimeRecord = new ClearTimeRecord();
   private enemies: Enemy[] = [];
+  private readonly solidEnemies: Enemy[] = [];
+  private interactWallOccluders: BoxCollider2D[] = [];
+  private readonly interactCandidates: InteractTarget[] = [];
+  private enemyStepCtx!: EnemyStepContext;
+  private pendingDamage = 0;
   private enemyEncounterMap = new Map<string, EncounterId>();
   private orbs: OrbProjectile[] = [];
   private medkits: MedkitPickup[] = [];
@@ -166,6 +172,27 @@ export class Game {
     this.sound.setVolume(this.settings.volume);
 
     this.effects = new EffectsManager(this.scene);
+
+    this.enemyStepCtx = {
+      dt: SIMULATION.fixedStepSeconds,
+      playerX: 0,
+      playerZ: 0,
+      playerAlive: true,
+      colliders: [],
+      navGrid: undefined as unknown as LanternholdLevelData['navGrid'],
+      otherEnemies: this.solidEnemies,
+      onMeleeHitPlayer: (dmg) => {
+        this.pendingDamage += dmg;
+      },
+      onSpawnOrb: (x, y, z, dx, dz) => {
+        this.orbs.push(this.effects.spawnOrb(x, y, z, dx, dz));
+      },
+      onProwlerWindup: () => this.sound.playProwlerWindup(),
+      onProwlerSwing: () => this.sound.playProwlerSwing(),
+      onSpitterWindup: () => this.sound.playSpitterWindup(),
+      onSpitterFire: () => this.sound.playSpitterFire(),
+      onGuardianCharge: (event, x, z) => this.handleGuardianCharge(event, x, z),
+    };
 
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
     this.player.viewmodelScene.environment = this.envRenderTarget.texture;
@@ -393,6 +420,9 @@ export class Game {
       volumetricLights: this.renderProfile.volumetricLights,
       waterReflections: this.renderProfile.waterReflections,
     });
+    this.interactWallOccluders = this.level.colliders.filter(
+      (c) => c.id !== 'mara-cell' && !c.id?.startsWith('seal-'),
+    );
     this.scene.add(this.level.group);
 
     // Pre-register every encounter's enemy IDs (including escape enemies before spawning!)
@@ -445,6 +475,9 @@ export class Game {
       volumetricLights: this.renderProfile.volumetricLights,
       waterReflections: this.renderProfile.waterReflections,
     });
+    this.interactWallOccluders = this.level.colliders.filter(
+      (c) => c.id !== 'mara-cell' && !c.id?.startsWith('seal-'),
+    );
     this.scene.add(this.level.group);
 
     // Pre-vault doors open instantly and both seal sockets lit
@@ -786,17 +819,16 @@ export class Game {
 
   private findLookedAtInteractable(): { target: InteractTarget; prompt: string; locked: boolean } | null {
     const { origin, dir } = this.player.getLookRay();
-    const wallOccluders = this.level.colliders.filter(
-      (c) => c.id !== 'mara-cell' && !c.id?.startsWith('seal-'),
-    );
-    const worldHit = raycastWorld(origin, dir, wallOccluders, INTERACT.maxRange);
+    const worldHit = raycastWorld(origin, dir, this.interactWallOccluders, INTERACT.maxRange);
     let nearestDist = worldHit.distance;
     let bestTarget: InteractTarget | null = null;
 
-    const candidates: InteractTarget[] = [
+    const candidates = this.interactCandidates;
+    candidates.length = 0;
+    candidates.push(
       this.level.seals.blue.getInteractTarget(),
       this.level.seals.amber.getInteractTarget(),
-    ];
+    );
     if (!this.runState.maraFreed) {
       candidates.push(this.level.mara.getInteractTarget());
     }
@@ -992,8 +1024,12 @@ export class Game {
   }
 
   private stepSimulation(dt: number, input: MovementInput): void {
-    const solidEnemies = this.enemies.filter((enemy) => enemy.isAlive);
-    const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings, solidEnemies);
+    this.solidEnemies.length = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const enemy = this.enemies[i];
+      if (enemy.isAlive) this.solidEnemies.push(enemy);
+    }
+    const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings, this.solidEnemies);
     this.wheelMove.step(dt);
     if (weaponRes.fired) {
       this.resolvePlayerShot();
@@ -1019,7 +1055,7 @@ export class Game {
     }
 
     // Collect damage events for this physics step so a valid escape resolves BEFORE damage
-    let pendingDamage = 0;
+    this.pendingDamage = 0;
 
     // Step medkits
     for (const kit of this.medkits) {
@@ -1048,29 +1084,16 @@ export class Game {
     this.level.mara.step(dt);
 
     // Step enemies
+    this.enemyStepCtx.dt = dt;
+    this.enemyStepCtx.playerX = this.player.x;
+    this.enemyStepCtx.playerZ = this.player.z;
+    this.enemyStepCtx.playerAlive = this.player.isAlive;
+    this.enemyStepCtx.colliders = this.level.colliders;
+    this.enemyStepCtx.navGrid = this.level.navGrid;
     for (const enemy of this.enemies) {
       if (enemy.removed) continue;
       const { x, z } = enemy;
-      enemy.step({
-        dt,
-        playerX: this.player.x,
-        playerZ: this.player.z,
-        playerAlive: this.player.isAlive,
-        colliders: this.level.colliders,
-        navGrid: this.level.navGrid,
-        otherEnemies: solidEnemies,
-        onMeleeHitPlayer: (dmg) => {
-          pendingDamage += dmg;
-        },
-        onSpawnOrb: (x, y, z, dx, dz) => {
-          this.orbs.push(this.effects.spawnOrb(x, y, z, dx, dz));
-        },
-        onProwlerWindup: () => this.sound.playProwlerWindup(),
-        onProwlerSwing: () => this.sound.playProwlerSwing(),
-        onSpitterWindup: () => this.sound.playSpitterWindup(),
-        onSpitterFire: () => this.sound.playSpitterFire(),
-        onGuardianCharge: (event, x, z) => this.handleGuardianCharge(event, x, z),
-      });
+      enemy.step(this.enemyStepCtx);
       // Active enemies animate even while stationary. Include both ends of a move
       // so crossing out of a light's range or disappearing clears the old shadow.
       const shadowRadius = enemy.radius * 3;
@@ -1086,7 +1109,7 @@ export class Game {
       const hit = orb.step(dt, this.level.colliders, this.player.x, this.player.z);
       if (hit === 'player') {
         this.effects.spawnImpactSparks(new THREE.Vector3(orb.x, orb.y, orb.z), 0xff70d9, 7);
-        pendingDamage += SPITTER.orbDamage;
+        this.pendingDamage += SPITTER.orbDamage;
       } else if (hit === 'wall') {
         this.effects.spawnImpactSparks(new THREE.Vector3(orb.x, orb.y, orb.z), 0xff70d9, 5);
       }
@@ -1102,8 +1125,8 @@ export class Game {
       return;
     }
 
-    if (pendingDamage > 0) {
-      const applied = this.player.takeDamage(pendingDamage);
+    if (this.pendingDamage > 0) {
+      const applied = this.player.takeDamage(this.pendingDamage);
       if (applied > 0) {
         this.runMetrics.recordDamage(applied);
         this.sound.playPlayerHurt();
@@ -1120,15 +1143,18 @@ export class Game {
     this.ui.stepEffects(dt);
   }
 
+  private maybeDirtyShadowLight(light: THREE.PointLight, x: number, z: number, radius: number): void {
+    if (this.dirtyShadowLights.has(light)) return;
+    const dx = x - light.position.x;
+    const dz = z - light.position.z;
+    const reach = light.distance + radius;
+    if (dx * dx + dz * dz <= reach * reach) this.dirtyShadowLights.add(light);
+  }
+
   private invalidateShadowsAt(x: number, z: number, radius: number): void {
     const { hub, vault } = this.level.shadowLights;
-    for (const light of [hub, vault]) {
-      if (this.dirtyShadowLights.has(light)) continue;
-      const dx = x - light.position.x;
-      const dz = z - light.position.z;
-      const reach = light.distance + radius;
-      if (dx * dx + dz * dz <= reach * reach) this.dirtyShadowLights.add(light);
-    }
+    this.maybeDirtyShadowLight(hub, x, z, radius);
+    this.maybeDirtyShadowLight(vault, x, z, radius);
   }
 
   private invalidateDoorShadow(door: LanternholdLevelData['doors']['vault']): void {
@@ -1197,33 +1223,35 @@ export class Game {
         interactLocked: looked ? looked.locked : false,
       });
 
-      const maraPos = this.level.mara.getPosition();
-      this.ui.updateMinimap({
-        walls: this.level.colliders,
-        doors: [
-          { collider: this.level.doors.cisternEntry.collider, opened: this.level.doors.cisternEntry.opened, color: '#4fc3f7' },
-          { collider: this.level.doors.forgeEntry.collider, opened: this.level.doors.forgeEntry.opened, color: '#ffb703' },
-          { collider: this.level.doors.vault.collider, opened: this.level.doors.vault.opened, color: '#d4a5ff' },
-          { collider: this.level.doors.service.collider, opened: this.level.doors.service.opened, color: '#ffd166' },
-          { collider: this.level.doors.exit.collider, opened: this.level.doors.exit.opened, color: '#74e39a' },
-        ],
-        playerX: this.player.x,
-        playerZ: this.player.z,
-        playerYaw: this.player.yaw,
-        enemies: this.enemies
-          .filter((e) => e.isAlive)
-          .map((e) => ({ x: e.x, z: e.z, kind: e.kind })),
-        medkits: this.medkits
-          .filter((k) => !k.collected)
-          .map((k) => ({ x: k.x, z: k.z })),
-        seals: [
-          { x: this.level.seals.blue.x, z: this.level.seals.blue.z, id: 'blue', active: this.runState.activatedSeals.has('blue') },
-          { x: this.level.seals.amber.x, z: this.level.seals.amber.z, id: 'amber', active: this.runState.activatedSeals.has('amber') },
-        ],
-        maraX: maraPos.x,
-        maraZ: maraPos.z,
-        exitOpen: this.runState.exitOpen,
-      });
+      if (this.ui.isMinimapVisible()) {
+        const maraPos = this.level.mara.getPosition();
+        this.ui.updateMinimap({
+          walls: this.level.colliders,
+          doors: [
+            { collider: this.level.doors.cisternEntry.collider, opened: this.level.doors.cisternEntry.opened, color: '#4fc3f7' },
+            { collider: this.level.doors.forgeEntry.collider, opened: this.level.doors.forgeEntry.opened, color: '#ffb703' },
+            { collider: this.level.doors.vault.collider, opened: this.level.doors.vault.opened, color: '#d4a5ff' },
+            { collider: this.level.doors.service.collider, opened: this.level.doors.service.opened, color: '#ffd166' },
+            { collider: this.level.doors.exit.collider, opened: this.level.doors.exit.opened, color: '#74e39a' },
+          ],
+          playerX: this.player.x,
+          playerZ: this.player.z,
+          playerYaw: this.player.yaw,
+          enemies: this.enemies
+            .filter((e) => e.isAlive)
+            .map((e) => ({ x: e.x, z: e.z, kind: e.kind })),
+          medkits: this.medkits
+            .filter((k) => !k.collected)
+            .map((k) => ({ x: k.x, z: k.z })),
+          seals: [
+            { x: this.level.seals.blue.x, z: this.level.seals.blue.z, id: 'blue', active: this.runState.activatedSeals.has('blue') },
+            { x: this.level.seals.amber.x, z: this.level.seals.amber.z, id: 'amber', active: this.runState.activatedSeals.has('amber') },
+          ],
+          maraX: maraPos.x,
+          maraZ: maraPos.z,
+          exitOpen: this.runState.exitOpen,
+        });
+      }
 
       if (this.mode === 'playing') {
         const renderAlpha = Math.max(0, Math.min(1, this.accumulator / SIMULATION.fixedStepSeconds));
