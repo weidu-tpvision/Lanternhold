@@ -9,7 +9,8 @@ if (!canvas || !uiRoot) {
   throw new Error('Missing #game-canvas or #ui-root mount elements.');
 }
 
-void loadCisternArch().then((cisternArch) => {
-  const game = new Game(canvas, uiRoot, cisternArch);
-  game.start();
+const game = new Game(canvas, uiRoot);
+game.start();
+void loadCisternArch().then((arch) => {
+  if (arch) game.setCisternArch(arch);
 });

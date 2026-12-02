@@ -1,11 +1,38 @@
 import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PLAYER } from '../../src/config/balance';
-import { CISTERN_ARCH_POSITION, createCisternArch, createCisternArchColliders } from '../../src/level/CisternArch';
+import {
+  CISTERN_ARCH_POSITION,
+  createCisternArch,
+  createCisternArchColliders,
+  loadCisternArch,
+} from '../../src/level/CisternArch';
 import { LEVEL_WALLS } from '../../src/level/LanternholdData';
 import { makeBoxFromCenter, moveWithSlide } from '../../src/physics/collision';
 
 describe('Cistern arch', () => {
+  it('falls back when the model download times out', async () => {
+    const timeout = new AbortController();
+    const timeoutSignal = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', (_url: URL, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      }),
+    );
+
+    try {
+      const loading = loadCisternArch();
+      expect(timeoutSignal).toHaveBeenCalledWith(3000);
+      timeout.abort(new DOMException('Timed out', 'TimeoutError'));
+      await expect(loading).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
+  });
+
   it('keeps the east shore route open and stops the player at the piers', () => {
     const piers = createCisternArchColliders();
     const walls = LEVEL_WALLS.map(({ x, z, width, depth }) => makeBoxFromCenter(x, z, width, depth));

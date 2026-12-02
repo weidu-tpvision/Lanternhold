@@ -3,11 +3,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeBoxFromCenter } from '../physics/collision';
 
 export const CISTERN_ARCH_POSITION = { x: -5.85, z: 17.1 };
+const CISTERN_ARCH_TIMEOUT_MS = 3000;
 
 export async function loadCisternArch(): Promise<Group | undefined> {
   const url = new URL('../../assets/cistern-arch.glb', import.meta.url);
   try {
-    return (await new GLTFLoader().loadAsync(url.href)).scene;
+    const response = await fetch(url, { signal: AbortSignal.timeout(CISTERN_ARCH_TIMEOUT_MS) });
+    if (!response.ok) throw new Error(`Cistern arch request failed with HTTP ${response.status}`);
+    const data = await response.arrayBuffer();
+    return (await new GLTFLoader().parseAsync(data, new URL('.', url).href)).scene;
   } catch (error) {
     console.warn('Could not load the Cistern arch.', error);
     return undefined;

@@ -116,7 +116,7 @@ export class Game {
   private fireHeld = false;
   private interactRequested = false;
 
-  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, private readonly cisternArch?: THREE.Group) {
+  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, private cisternArch?: THREE.Group) {
     this.canvas = canvas;
     this.settings = loadSettings();
     this.renderProfile = parseRenderProfile(window.location.search);
@@ -243,6 +243,13 @@ export class Game {
 
     this.rebuildRun();
     this.bindEvents();
+  }
+
+  public setCisternArch(arch: THREE.Group): void {
+    if (this.eventsAbort.signal.aborted) return;
+    this.cisternArch = arch;
+    // Keep an active run's geometry, colliders, and navigation stable.
+    if (this.mode === 'title') this.rebuildRun();
   }
 
   public start(): void {
