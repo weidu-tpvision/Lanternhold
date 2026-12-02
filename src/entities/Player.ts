@@ -12,6 +12,27 @@ const HOT_CRYSTAL_EMISSIVE = new THREE.Color(0xff2a00);
 const RIFLE_REST = new THREE.Vector3(0.34, -0.285, -0.55);
 const RIFLE_BARREL_LOCAL_Y = 0.025;
 const RIFLE_AIM_CONVERGENCE_METERS = 4.5;
+export const REFERENCE_ASPECT = 16 / 9;
+const MIN_EFFECTIVE_FOV_DEG = 30;
+
+/**
+ * Scales vertical FOV for screens wider than 16:9 so horizontal FOV stays consistent
+ * instead of stretching into ultrawide fisheye. Screens at or narrower than 16:9 keep
+ * the configured vertical FOV unchanged.
+ */
+export function computeEffectiveFov(
+  baseFovDeg: number,
+  aspect: number,
+  ultrawideBlend = 1.0,
+): number {
+  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : REFERENCE_ASPECT;
+  if (safeAspect <= REFERENCE_ASPECT) return baseFovDeg;
+
+  const baseHalfRad = ((baseFovDeg * Math.PI) / 180) * 0.5;
+  const scale = Math.pow(REFERENCE_ASPECT / safeAspect, ultrawideBlend);
+  const effectiveDeg = (2 * Math.atan(Math.tan(baseHalfRad) * scale) * 180) / Math.PI;
+  return Math.max(MIN_EFFECTIVE_FOV_DEG, effectiveDeg);
+}
 
 function chamferedSection(width: number, height: number, length: number, chamfer: number) {
   const x = width / 2;
@@ -60,6 +81,7 @@ export class Player {
   private readonly tmpForward = new THREE.Vector3();
   private readonly tmpMuzzle = new THREE.Vector3();
 
+  private baseFov: number;
   private prevX: number;
   private prevZ: number;
   private bobTimer = 0;
@@ -72,18 +94,20 @@ export class Player {
   private pulseTimer = 0;
 
   constructor(aspect: number, fov: number, spawnX = 0, spawnZ = 5, spawnYaw = 0) {
+    this.baseFov = fov;
     this.x = spawnX;
     this.z = spawnZ;
     this.prevX = spawnX;
     this.prevZ = spawnZ;
     this.yaw = spawnYaw;
 
-    this.camera = new THREE.PerspectiveCamera(fov, aspect, 0.08, 120);
+    const effectiveFov = computeEffectiveFov(fov, aspect);
+    this.camera = new THREE.PerspectiveCamera(effectiveFov, aspect, 0.08, 120);
     this.camera.rotation.order = 'YXZ';
 
     // Separate viewmodel scene/camera rendered after clearDepth() so the rifle never clips walls
     this.viewmodelScene = new THREE.Scene();
-    this.viewmodelCamera = new THREE.PerspectiveCamera(fov, aspect, 0.02, 5);
+    this.viewmodelCamera = new THREE.PerspectiveCamera(effectiveFov, aspect, 0.02, 5);
     // Directional key from upper-left-front (matching Hub lantern) + cool side rim so crystal facets & brass have rich 3D contrast
     const vmHemi = new THREE.HemisphereLight(0xa6c2f0, 0x202436, 0.68);
     const vmDir = new THREE.DirectionalLight(0xffe1ad, 1.35);
@@ -299,20 +323,25 @@ export class Player {
     );
   }
 
+  private updateCameraProjection(): void {
+    const effectiveFov = computeEffectiveFov(this.baseFov, this.camera.aspect);
+    this.camera.fov = effectiveFov;
+    this.camera.updateProjectionMatrix();
+    this.viewmodelCamera.fov = effectiveFov;
+    this.viewmodelCamera.updateProjectionMatrix();
+  }
+
   public applySettings(settings: UserSettings): void {
-    if (this.camera.fov !== settings.fov) {
-      this.camera.fov = settings.fov;
-      this.camera.updateProjectionMatrix();
-      this.viewmodelCamera.fov = settings.fov;
-      this.viewmodelCamera.updateProjectionMatrix();
+    if (this.baseFov !== settings.fov) {
+      this.baseFov = settings.fov;
+      this.updateCameraProjection();
     }
   }
 
   public setAspect(aspect: number): void {
     this.camera.aspect = aspect;
-    this.camera.updateProjectionMatrix();
     this.viewmodelCamera.aspect = aspect;
-    this.viewmodelCamera.updateProjectionMatrix();
+    this.updateCameraProjection();
   }
 
   public getLookRay(): { origin: Vec3; dir: Vec3 } {
