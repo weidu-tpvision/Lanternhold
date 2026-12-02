@@ -15,7 +15,11 @@ describe('Run recap', () => {
     metrics.recordWeakPointHit();
 
     expect(earlier).toEqual({ clearTimeTenths: 598, damageTaken: 15, weakPointHits: 0 });
-    expect(metrics.summarize()).toEqual({ clearTimeTenths: 615, damageTaken: 37, weakPointHits: 2 });
+    expect(metrics.summarize()).toEqual({
+      clearTimeTenths: 615,
+      damageTaken: 37,
+      weakPointHits: 2,
+    });
     expect(formatClearTime(615)).toBe('1:01.5');
   });
 
@@ -34,7 +38,11 @@ describe('Run recap', () => {
     metrics.recordWeakPointHit();
 
     expect(metrics.restoreCheckpoint()).toBe(true);
-    expect(metrics.summarize()).toEqual({ clearTimeTenths: 423, damageTaken: 15, weakPointHits: 0 });
+    expect(metrics.summarize()).toEqual({
+      clearTimeTenths: 423,
+      damageTaken: 15,
+      weakPointHits: 0,
+    });
   });
 
   it('loads the fastest clear across sessions and saves only faster times', () => {
@@ -44,7 +52,10 @@ describe('Run recap', () => {
       localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem },
     });
 
-    expect(new ClearTimeRecord().record(1220)).toEqual({ bestTimeTenths: 1220, newPersonalBest: true });
+    expect(new ClearTimeRecord().record(1220)).toEqual({
+      bestTimeTenths: 1220,
+      newPersonalBest: true,
+    });
     const reloaded = new ClearTimeRecord();
     expect(reloaded.record(1400)).toEqual({ bestTimeTenths: 1220, newPersonalBest: false });
     expect(reloaded.record(1220)).toEqual({ bestTimeTenths: 1220, newPersonalBest: false });

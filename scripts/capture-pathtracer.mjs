@@ -1,8 +1,8 @@
-import http from 'node:http';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
@@ -69,7 +69,9 @@ async function waitForCdp(port, pageUrl, timeoutMs = 15000) {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
       if (res.ok) {
         const list = await res.json();
-        const page = list.find((t) => t.type === 'page' && t.url === pageUrl && t.webSocketDebuggerUrl);
+        const page = list.find(
+          (t) => t.type === 'page' && t.url === pageUrl && t.webSocketDebuggerUrl,
+        );
         if (page) return page.webSocketDebuggerUrl;
       }
     } catch {
@@ -92,7 +94,10 @@ function createCdpClient(wsUrl) {
         return new Promise((res, rej) => {
           id = nextId++;
           pending.set(id, { res, rej });
-          timer = setTimeout(() => rej(new Error(`Timed out waiting for CDP ${method}`)), timeoutMs);
+          timer = setTimeout(
+            () => rej(new Error(`Timed out waiting for CDP ${method}`)),
+            timeoutMs,
+          );
           ws.send(JSON.stringify({ id, method, params }));
         }).finally(() => {
           clearTimeout(timer);
@@ -153,13 +158,21 @@ async function captureShot(browserPath, port, view, mode, cdpPort) {
     let status = null;
     let completed = false;
     while (Date.now() < deadline) {
-      const res = await send('Runtime.evaluate', {
-        returnByValue: true,
-        expression: 'window.__pathtracerStatus || null',
-      }, Math.max(1, deadline - Date.now()));
+      const res = await send(
+        'Runtime.evaluate',
+        {
+          returnByValue: true,
+          expression: 'window.__pathtracerStatus || null',
+        },
+        Math.max(1, deadline - Date.now()),
+      );
       status = res.result?.value ?? null;
-      if (status?.ready && status.view === view && status.mode === mode &&
-        (mode === 'raster' || status.samples >= TARGET_SAMPLES)) {
+      if (
+        status?.ready &&
+        status.view === view &&
+        status.mode === mode &&
+        (mode === 'raster' || status.samples >= TARGET_SAMPLES)
+      ) {
         completed = true;
         break;
       }
@@ -169,7 +182,7 @@ async function captureShot(browserPath, port, view, mode, cdpPort) {
     if (!completed) {
       throw new Error(
         `Timed out capturing ${view}-${mode} (target: ${TARGET_SAMPLES} samples). ` +
-        `Last status: ${JSON.stringify(status)}`,
+          `Last status: ${JSON.stringify(status)}`,
       );
     }
 

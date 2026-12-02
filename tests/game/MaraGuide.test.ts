@@ -4,7 +4,11 @@ import { MaraCellAndGuide, type ServiceLantern } from '../../src/entities/Intera
 
 describe('Mara’s escape route', () => {
   it('reveals faint arrows on rescue and brightens the lanterns in route order', () => {
-    const route = [{ x: 2, z: 0 }, { x: 4, z: 0 }, { x: 6, z: 0 }];
+    const route = [
+      { x: 2, z: 0 },
+      { x: 4, z: 0 },
+      { x: 6, z: 0 },
+    ];
     const lanterns: ServiceLantern[] = route.map((_, routeIndex) => ({
       routeIndex,
       light: new PointLight(0xffc270, 0),

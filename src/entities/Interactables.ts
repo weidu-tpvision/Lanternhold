@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { SealId } from '../game/RunState';
-import { createDoorTextures, type BrickTextureSet } from '../level/ProceduralTextures';
-import { makeBoxFromCenter, type BoxCollider2D, type Vec2XZ } from '../physics/collision';
+import { type BrickTextureSet, createDoorTextures } from '../level/ProceduralTextures';
+import { type BoxCollider2D, makeBoxFromCenter, type Vec2XZ } from '../physics/collision';
 import type { CylinderHurtbox } from '../physics/raycast';
 
 let sharedDoorTex: BrickTextureSet | null = null;
@@ -41,7 +41,14 @@ export class DoorGate {
   }) {
     this.id = params.id;
     this.height = params.height ?? 3.9;
-    this.collider = makeBoxFromCenter(params.x, params.z, params.width, params.depth, params.id, this.height);
+    this.collider = makeBoxFromCenter(
+      params.x,
+      params.z,
+      params.width,
+      params.depth,
+      params.id,
+      this.height,
+    );
 
     this.group = new THREE.Group();
     this.group.position.set(params.x, 0, params.z);
@@ -112,13 +119,24 @@ export class DoorGate {
         const y = this.height;
         const cut = 0.65;
         const outer: [number, number][] = [
-          [-x, 0], [-x, y - cut], [-x + cut, y], [x - cut, y], [x, y - cut], [x, 0],
+          [-x, 0],
+          [-x, y - cut],
+          [-x + cut, y],
+          [x - cut, y],
+          [x, y - cut],
+          [x, 0],
         ];
         const inner: [number, number][] = [
-          [x - 0.10, 0], [x - 0.10, y - cut - 0.04], [x - cut - 0.04, y - 0.10],
-          [-x + cut + 0.04, y - 0.10], [-x + 0.10, y - cut - 0.04], [-x + 0.10, 0],
+          [x - 0.1, 0],
+          [x - 0.1, y - cut - 0.04],
+          [x - cut - 0.04, y - 0.1],
+          [-x + cut + 0.04, y - 0.1],
+          [-x + 0.1, y - cut - 0.04],
+          [-x + 0.1, 0],
         ];
-        const outline = new THREE.Shape([...outer, ...inner].map(([px, py]) => new THREE.Vector2(px, py)));
+        const outline = new THREE.Shape(
+          [...outer, ...inner].map(([px, py]) => new THREE.Vector2(px, py)),
+        );
         const geo = new THREE.ExtrudeGeometry(outline, { depth: trimDepth, bevelEnabled: false });
         geo.translate(0, 0, -trimDepth * 0.5);
         this.group.add(new THREE.Mesh(geo, glowMat));
@@ -293,12 +311,7 @@ export class MaraCellAndGuide {
   private routeIndex = 0;
   private animTime = 0;
 
-  constructor(
-    cellX: number,
-    cellZ: number,
-    escapeRoute: Vec2XZ[],
-    lanterns: ServiceLantern[],
-  ) {
+  constructor(cellX: number, cellZ: number, escapeRoute: Vec2XZ[], lanterns: ServiceLantern[]) {
     this.x = cellX;
     this.z = cellZ;
     this.collider = makeBoxFromCenter(cellX, cellZ, 2.2, 2.2, 'mara-cell', 3.0);

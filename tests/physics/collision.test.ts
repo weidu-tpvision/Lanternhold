@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeBoxFromCenter, moveWithSlide, type BoxCollider2D } from '../../src/physics/collision';
+import { type BoxCollider2D, makeBoxFromCenter, moveWithSlide } from '../../src/physics/collision';
 
 describe('2D XZ circle-vs-AABB sliding collision', () => {
   it('stops cleanly against a solid wall without clipping', () => {
@@ -70,6 +70,8 @@ describe('Moving against solid bodies', () => {
     const result = moveWithSlide(wall.minX - playerRadius, 1, 0, -2, playerRadius, [wall], [body]);
     expect(result.x).toBeLessThanOrEqual(wall.minX - playerRadius + 1e-6);
     expect(result.z).toBeGreaterThan(0);
-    expect(Math.hypot(result.x - body.x, result.z - body.z)).toBeGreaterThanOrEqual(clearance - 1e-6);
+    expect(Math.hypot(result.x - body.x, result.z - body.z)).toBeGreaterThanOrEqual(
+      clearance - 1e-6,
+    );
   });
 });

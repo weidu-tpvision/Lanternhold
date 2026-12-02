@@ -12,7 +12,12 @@ export function parsePathTracerSettings(params: URLSearchParams) {
   };
 }
 
-export function getPathTracerResolution(mode: RenderMode, width: number, height: number, renderScale: number) {
+export function getPathTracerResolution(
+  mode: RenderMode,
+  width: number,
+  height: number,
+  renderScale: number,
+) {
   if (mode === 'raster') return { width, height };
 
   return {

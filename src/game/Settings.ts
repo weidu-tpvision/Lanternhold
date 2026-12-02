@@ -24,25 +24,26 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 export function sanitizeSettings(raw: Partial<UserSettings> | null | undefined): UserSettings {
-  const fov = typeof raw?.fov === 'number' && Number.isFinite(raw.fov)
-    ? clamp(raw.fov, SETTINGS_LIMITS.fov.min, SETTINGS_LIMITS.fov.max)
-    : DEFAULT_SETTINGS.fov;
+  const fov =
+    typeof raw?.fov === 'number' && Number.isFinite(raw.fov)
+      ? clamp(raw.fov, SETTINGS_LIMITS.fov.min, SETTINGS_LIMITS.fov.max)
+      : DEFAULT_SETTINGS.fov;
 
-  const sensitivity = typeof raw?.sensitivity === 'number' && Number.isFinite(raw.sensitivity)
-    ? clamp(raw.sensitivity, SETTINGS_LIMITS.sensitivity.min, SETTINGS_LIMITS.sensitivity.max)
-    : DEFAULT_SETTINGS.sensitivity;
+  const sensitivity =
+    typeof raw?.sensitivity === 'number' && Number.isFinite(raw.sensitivity)
+      ? clamp(raw.sensitivity, SETTINGS_LIMITS.sensitivity.min, SETTINGS_LIMITS.sensitivity.max)
+      : DEFAULT_SETTINGS.sensitivity;
 
-  const volume = typeof raw?.volume === 'number' && Number.isFinite(raw.volume)
-    ? clamp(raw.volume, SETTINGS_LIMITS.volume.min, SETTINGS_LIMITS.volume.max)
-    : DEFAULT_SETTINGS.volume;
+  const volume =
+    typeof raw?.volume === 'number' && Number.isFinite(raw.volume)
+      ? clamp(raw.volume, SETTINGS_LIMITS.volume.min, SETTINGS_LIMITS.volume.max)
+      : DEFAULT_SETTINGS.volume;
 
-  const cameraShake = typeof raw?.cameraShake === 'boolean'
-    ? raw.cameraShake
-    : DEFAULT_SETTINGS.cameraShake;
+  const cameraShake =
+    typeof raw?.cameraShake === 'boolean' ? raw.cameraShake : DEFAULT_SETTINGS.cameraShake;
 
-  const motionEffects = typeof raw?.motionEffects === 'boolean'
-    ? raw.motionEffects
-    : DEFAULT_SETTINGS.motionEffects;
+  const motionEffects =
+    typeof raw?.motionEffects === 'boolean' ? raw.motionEffects : DEFAULT_SETTINGS.motionEffects;
 
   return { fov, sensitivity, volume, cameraShake, motionEffects };
 }

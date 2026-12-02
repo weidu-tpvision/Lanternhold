@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { makeBoxFromCenter } from '../../src/physics/collision';
 import {
   hasLineOfSight2D,
-  rayVsCylinderY,
   raycastWorld,
+  rayVsCylinderY,
   sweepSegmentVsCircle2D,
   sweepSegmentVsWalls2D,
 } from '../../src/physics/raycast';

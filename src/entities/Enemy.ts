@@ -2,9 +2,14 @@ import * as THREE from 'three';
 import { ENEMY_COMMON, PLAYER, PROWLER, SPITTER, VAULT_GUARDIAN } from '../config/balance';
 import { GuardianCharge, type GuardianChargeEvent } from '../game/GuardianCharge';
 import { createContactShadowTexture } from '../level/ProceduralTextures';
-import { moveWithSlide, type BoxCollider2D, type CircleCollider2D, type Vec2XZ } from '../physics/collision';
+import {
+  type BoxCollider2D,
+  type CircleCollider2D,
+  moveWithSlide,
+  type Vec2XZ,
+} from '../physics/collision';
 import type { NavGrid } from '../physics/navgrid';
-import { hasLineOfSight2D, type CylinderHurtbox, type Vec3 } from '../physics/raycast';
+import { type CylinderHurtbox, hasLineOfSight2D, type Vec3 } from '../physics/raycast';
 
 let sharedContactShadowTex: THREE.CanvasTexture | null = null;
 function getEnemyContactShadowTex(): THREE.CanvasTexture {
@@ -14,7 +19,12 @@ function getEnemyContactShadowTex(): THREE.CanvasTexture {
   return sharedContactShadowTex;
 }
 
-function chamferedBox(width: number, height: number, depth: number, bevel = 0.045): THREE.BufferGeometry {
+function chamferedBox(
+  width: number,
+  height: number,
+  depth: number,
+  bevel = 0.045,
+): THREE.BufferGeometry {
   const hw = Math.max(0.01, width * 0.5 - bevel);
   const hh = Math.max(0.01, height * 0.5 - bevel);
   const shape = new THREE.Shape();
@@ -148,9 +158,10 @@ export abstract class Enemy {
     this.hurtboxRadius = params.hurtboxRadius;
     this.hurtboxHeight = params.hurtboxHeight;
     this.zone = params.zone;
-    this.patrolPoints = params.patrolPoints && params.patrolPoints.length > 0
-      ? params.patrolPoints
-      : [{ x: params.x, z: params.z }];
+    this.patrolPoints =
+      params.patrolPoints && params.patrolPoints.length > 0
+        ? params.patrolPoints
+        : [{ x: params.x, z: params.z }];
 
     this.baseBodyColor = params.bodyColor;
     this.baseAccentEmissive = params.accentEmissive;
@@ -301,12 +312,7 @@ export abstract class Enemy {
 
   protected isInsideZone(x: number, z: number): boolean {
     if (!this.zone) return true;
-    return (
-      x >= this.zone.minX &&
-      x <= this.zone.maxX &&
-      z >= this.zone.minZ &&
-      z <= this.zone.maxZ
-    );
+    return x >= this.zone.minX && x <= this.zone.maxX && z >= this.zone.minZ && z <= this.zone.maxZ;
   }
 
   protected faceToward(tx: number, tz: number, dt: number, turnRate = 9): void {
@@ -375,7 +381,10 @@ export abstract class Enemy {
 
     const x = this.zone ? Math.max(this.zone.minX, Math.min(this.zone.maxX, moved.x)) : moved.x;
     const z = this.zone ? Math.max(this.zone.minZ, Math.min(this.zone.maxZ, moved.z)) : moved.z;
-    if (!ctx.playerAlive || Math.hypot(x - ctx.playerX, z - ctx.playerZ) >= this.radius + PLAYER.radius - 1e-6) {
+    if (
+      !ctx.playerAlive ||
+      Math.hypot(x - ctx.playerX, z - ctx.playerZ) >= this.radius + PLAYER.radius - 1e-6
+    ) {
       this.x = x;
       this.z = z;
     }
@@ -499,10 +508,7 @@ export class Prowler extends Enemy {
       seg2.position.set(side * 0.2, 0.18, 0);
       seg2.rotation.z = side * -0.45;
 
-      const tip = addPart(
-        new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.22, 6), hornMat),
-        hGroup,
-      );
+      const tip = addPart(new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.22, 6), hornMat), hGroup);
       tip.position.set(side * 0.24, 0.35, 0);
       tip.rotation.z = side * 0.12;
 
@@ -561,7 +567,14 @@ export class Prowler extends Enemy {
       ctx.playerAlive &&
       distToPlayer <= PROWLER.detectRange &&
       this.isInsideZone(ctx.playerX, ctx.playerZ) &&
-      hasLineOfSight2D(this.x, this.z, ctx.playerX, ctx.playerZ, ctx.colliders, this.sightObstacleHeight);
+      hasLineOfSight2D(
+        this.x,
+        this.z,
+        ctx.playerX,
+        ctx.playerZ,
+        ctx.colliders,
+        this.sightObstacleHeight,
+      );
 
     if (canSeePlayer) {
       this.lastKnownPlayerPos = { x: ctx.playerX, z: ctx.playerZ };
@@ -586,7 +599,14 @@ export class Prowler extends Enemy {
         if (
           ctx.playerAlive &&
           swingDist <= meleeReach &&
-          hasLineOfSight2D(this.x, this.z, ctx.playerX, ctx.playerZ, ctx.colliders, this.sightObstacleHeight)
+          hasLineOfSight2D(
+            this.x,
+            this.z,
+            ctx.playerX,
+            ctx.playerZ,
+            ctx.colliders,
+            this.sightObstacleHeight,
+          )
         ) {
           ctx.onMeleeHitPlayer(PROWLER.damage);
         }
@@ -661,7 +681,7 @@ export class VaultGuardian extends Prowler {
   private readonly lane: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
   private readonly weakPoint: THREE.Mesh;
   private readonly aimRay = new THREE.Ray();
-  private readonly weakPointSphere = new THREE.Sphere(new THREE.Vector3(), 0.30);
+  private readonly weakPointSphere = new THREE.Sphere(new THREE.Vector3(), 0.3);
   private readonly hitPoint = new THREE.Vector3();
 
   constructor(id: string, x: number, z: number, arena: EnemyZoneBounds, patrolPoints?: Vec2XZ[]) {
@@ -710,8 +730,8 @@ export class VaultGuardian extends Prowler {
 
   public getWeakPointHit(origin: Vec3, dir: Vec3, maxDistance: number): number | null {
     if (!this.weakPoint.visible) return null;
-    const fromFront = (origin.x - this.x) * Math.sin(this.yaw) +
-      (origin.z - this.z) * Math.cos(this.yaw);
+    const fromFront =
+      (origin.x - this.x) * Math.sin(this.yaw) + (origin.z - this.z) * Math.cos(this.yaw);
     if (fromFront >= 0) return null;
 
     // Compute weak-point center directly from simulation state so hit detection
@@ -785,7 +805,7 @@ export class VaultGuardian extends Prowler {
         const progress = 1 - this.charge.remaining / VAULT_GUARDIAN.windupSeconds;
         this.visualRoot.rotation.x = 0.38 * progress;
         this.armsGroup.rotation.x = 0.9 * progress;
-        this.lane.material.opacity = 0.28 + progress * 0.30;
+        this.lane.material.opacity = 0.28 + progress * 0.3;
         this.accentMat.emissiveIntensity = 1.4 + progress * 2.5;
         break;
       }

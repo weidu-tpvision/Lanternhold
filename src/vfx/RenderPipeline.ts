@@ -7,8 +7,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {
   FrameTimeRecorder,
-  RenderGpuTimer,
   type FrameTimeStats,
+  RenderGpuTimer,
   type RenderProfile,
 } from '../game/RenderBenchmark';
 import type { LanternholdLevelData } from '../level/LanternholdLevel';
@@ -158,10 +158,7 @@ export class RenderPipeline {
     }
   }
 
-  public installBenchmarkHandle(
-    getMode: () => ScreenMode,
-    enterVaultBenchmark: () => void,
-  ): void {
+  public installBenchmarkHandle(getMode: () => ScreenMode, enterVaultBenchmark: () => void): void {
     const recorder = this.frameTimeRecorder;
     if (!recorder) return;
     window.__lanternholdBench = {
@@ -176,7 +173,10 @@ export class RenderPipeline {
     };
   }
 
-  private getBenchmarkReport(recorder: FrameTimeRecorder, mode: ScreenMode): LanternholdBenchReport {
+  private getBenchmarkReport(
+    recorder: FrameTimeRecorder,
+    mode: ScreenMode,
+  ): LanternholdBenchReport {
     const gl = this.renderer.getContext();
     const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
     const vendor = debugExt
@@ -221,7 +221,12 @@ export class RenderPipeline {
     this.colorGradePass?.update(x, z, dt, snap);
   }
 
-  private maybeDirtyShadowLight(light: THREE.PointLight, x: number, z: number, radius: number): void {
+  private maybeDirtyShadowLight(
+    light: THREE.PointLight,
+    x: number,
+    z: number,
+    radius: number,
+  ): void {
     if (this.dirtyShadowLights.has(light)) return;
     const dx = x - light.position.x;
     const dz = z - light.position.z;

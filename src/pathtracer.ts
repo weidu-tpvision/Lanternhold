@@ -6,7 +6,11 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { GradientEquirectTexture, WebGLPathTracer } from 'three-gpu-pathtracer';
 import { buildLanternholdLevel } from './level/LanternholdLevel';
-import { getPathTracerResolution, parsePathTracerSettings, type RenderMode } from './vfx/PathTracerSettings';
+import {
+  getPathTracerResolution,
+  parsePathTracerSettings,
+  type RenderMode,
+} from './vfx/PathTracerSettings';
 
 type ViewId = 'hub' | 'cistern';
 
@@ -143,7 +147,9 @@ const composer = new EffectComposer(renderer, composerTarget);
 composer.setPixelRatio(1);
 composer.setSize(window.innerWidth, window.innerHeight);
 composer.addPass(new RenderPass(rasterScene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.22, 0.42, 1.08));
+composer.addPass(
+  new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.22, 0.42, 1.08),
+);
 composer.addPass(new OutputPass());
 
 const pathTracer = new WebGLPathTracer(renderer);
@@ -215,7 +221,12 @@ ready = true;
 startTime = performance.now();
 
 function publishStatus(elapsedMs: number): void {
-  const { width, height } = getPathTracerResolution(currentMode, canvas!.width, canvas!.height, renderScale);
+  const { width, height } = getPathTracerResolution(
+    currentMode,
+    canvas!.width,
+    canvas!.height,
+    renderScale,
+  );
   const samples = currentMode === 'pathtrace' ? Math.floor(pathTracer.samples) : 1;
   window.__pathtracerStatus = {
     ready,

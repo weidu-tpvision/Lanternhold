@@ -265,7 +265,9 @@ export class HudAndMenus {
       </div>
     `;
     this.root.appendChild(this.lostEl);
-    this.pauseCheckpointBtn = this.pauseEl.querySelector('#btn-pause-checkpoint') as HTMLButtonElement;
+    this.pauseCheckpointBtn = this.pauseEl.querySelector(
+      '#btn-pause-checkpoint',
+    ) as HTMLButtonElement;
     this.lostCheckpointBtn = this.lostEl.querySelector('#btn-lost-checkpoint') as HTMLButtonElement;
     this.lostRestartBtn = this.lostEl.querySelector('#btn-retry') as HTMLButtonElement;
 
@@ -315,8 +317,12 @@ export class HudAndMenus {
     const restartBtn = this.pauseEl.querySelector('#btn-restart') as HTMLButtonElement;
     restartBtn.addEventListener('click', () => this.callbacks.onRestart(), { signal });
 
-    this.pauseCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint(), { signal });
-    this.lostCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint(), { signal });
+    this.pauseCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint(), {
+      signal,
+    });
+    this.lostCheckpointBtn.addEventListener('click', () => this.callbacks.onRetryCheckpoint(), {
+      signal,
+    });
 
     const retryBtn = this.lostEl.querySelector('#btn-retry') as HTMLButtonElement;
     retryBtn.addEventListener('click', () => this.callbacks.onRestart(), { signal });
@@ -516,11 +522,7 @@ export class HudAndMenus {
       this.heatFillEl.classList.toggle('overheated', state.overheated);
       this.heatArcEl.classList.toggle('overheated', state.overheated);
     }
-    const heatStatus = state.overheated
-      ? 'COOLING...'
-      : heatPct > 65
-        ? 'HOT!'
-        : 'READY';
+    const heatStatus = state.overheated ? 'COOLING...' : heatPct > 65 ? 'HOT!' : 'READY';
     if (heatStatus !== this.lastHeatStatus) {
       this.lastHeatStatus = heatStatus;
       this.heatStatusEl.textContent = heatStatus;
@@ -546,7 +548,10 @@ export class HudAndMenus {
       this.objectiveEl.textContent = state.objectiveText;
     }
 
-    if (state.interactPrompt !== this.lastInteractPrompt || state.interactLocked !== this.lastInteractLocked) {
+    if (
+      state.interactPrompt !== this.lastInteractPrompt ||
+      state.interactLocked !== this.lastInteractLocked
+    ) {
       this.lastInteractPrompt = state.interactPrompt;
       this.lastInteractLocked = state.interactLocked;
       if (state.interactPrompt) {

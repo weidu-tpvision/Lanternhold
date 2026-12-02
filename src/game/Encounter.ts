@@ -48,7 +48,11 @@ export class Encounter {
     if (this.defeatedIds.has(enemyId)) return false;
 
     this.defeatedIds.add(enemyId);
-    if (!this.clearedFlag && this.enemyIds.size > 0 && this.defeatedIds.size >= this.enemyIds.size) {
+    if (
+      !this.clearedFlag &&
+      this.enemyIds.size > 0 &&
+      this.defeatedIds.size >= this.enemyIds.size
+    ) {
       this.clearedFlag = true;
       return true;
     }

@@ -23,7 +23,7 @@ body,
   height: 100%;
   overflow: hidden;
   background: var(--bg-dark);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--text-main);
   user-select: none;
 }
@@ -261,7 +261,7 @@ kbd {
   color: var(--text-main);
 }
 
-.setting-row input[type='range'] {
+.setting-row input[type="range"] {
   width: 100%;
   accent-color: var(--accent-gold);
   cursor: pointer;
@@ -296,7 +296,9 @@ kbd {
   font-size: 1rem;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 0.08s ease, filter 0.12s ease;
+  transition:
+    transform 0.08s ease,
+    filter 0.12s ease;
 }
 
 .btn:hover {
@@ -478,7 +480,7 @@ kbd {
 
 .crosshair-hit::before,
 .crosshair-hit::after {
-  content: '';
+  content: "";
   position: absolute;
   left: 50%;
   top: 50%;

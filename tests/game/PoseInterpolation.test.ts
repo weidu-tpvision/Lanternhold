@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { Game } from '../../src/Game';
 import { Prowler } from '../../src/entities/Enemy';
 import { Player } from '../../src/entities/Player';
+import { Game } from '../../src/Game';
 import { DEFAULT_SETTINGS } from '../../src/game/Settings';
 import { NavGrid } from '../../src/physics/navgrid';
 import { OrbProjectile } from '../../src/vfx/Effects';
@@ -66,8 +66,9 @@ describe('Render pose interpolation', () => {
     expect(game.renderPipeline.renderFrame).toHaveBeenCalledOnce();
     expect(player.camera.position).toEqual(victoryPosition);
     const expectedDirection = victoryTarget.clone().sub(victoryPosition).normalize();
-    expect(player.camera.getWorldDirection(new THREE.Vector3()).distanceTo(expectedDirection))
-      .toBeLessThan(1e-10);
+    expect(
+      player.camera.getWorldDirection(new THREE.Vector3()).distanceTo(expectedDirection),
+    ).toBeLessThan(1e-10);
   });
 
   it('interpolates Player camera position between previous and current simulation steps', () => {

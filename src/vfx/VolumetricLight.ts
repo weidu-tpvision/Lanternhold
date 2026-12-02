@@ -116,14 +116,7 @@ export function createVolumetricLightShaft(spec: VolumetricShaftSpec): Volumetri
   const axis = new THREE.Vector3().subVectors(fromVec, toVec);
   const height = Math.max(0.05, axis.length());
 
-  const geometry = new THREE.CylinderGeometry(
-    spec.fromRadius,
-    spec.toRadius,
-    height,
-    24,
-    1,
-    true,
-  );
+  const geometry = new THREE.CylinderGeometry(spec.fromRadius, spec.toRadius, height, 24, 1, true);
 
   const material = new THREE.ShaderMaterial({
     vertexShader: VOLUMETRIC_VERTEX_SHADER,

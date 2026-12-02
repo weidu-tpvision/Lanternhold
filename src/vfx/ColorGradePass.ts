@@ -58,7 +58,9 @@ export const COLOR_GRADE_SHADER = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uShadowTint: { value: setDisplayTint(new THREE.Color(), ROOM_GRADE_CONFIGS.hub.shadowTint) },
-    uHighlightTint: { value: setDisplayTint(new THREE.Color(), ROOM_GRADE_CONFIGS.hub.highlightTint) },
+    uHighlightTint: {
+      value: setDisplayTint(new THREE.Color(), ROOM_GRADE_CONFIGS.hub.highlightTint),
+    },
     uContrast: { value: ROOM_GRADE_CONFIGS.hub.contrast },
     uSaturation: { value: ROOM_GRADE_CONFIGS.hub.saturation },
     uVignette: { value: ROOM_GRADE_CONFIGS.hub.vignette },
@@ -137,8 +139,11 @@ export class RoomColorGradePass extends ShaderPass {
     shadowUniform.lerp(this.targetShadow, blend);
     highlightUniform.lerp(this.targetHighlight, blend);
 
-    this.uniforms.uContrast.value += (cfg.contrast - (this.uniforms.uContrast.value as number)) * blend;
-    this.uniforms.uSaturation.value += (cfg.saturation - (this.uniforms.uSaturation.value as number)) * blend;
-    this.uniforms.uVignette.value += (cfg.vignette - (this.uniforms.uVignette.value as number)) * blend;
+    this.uniforms.uContrast.value +=
+      (cfg.contrast - (this.uniforms.uContrast.value as number)) * blend;
+    this.uniforms.uSaturation.value +=
+      (cfg.saturation - (this.uniforms.uSaturation.value as number)) * blend;
+    this.uniforms.uVignette.value +=
+      (cfg.vignette - (this.uniforms.uVignette.value as number)) * blend;
   }
 }

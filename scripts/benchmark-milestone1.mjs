@@ -1,8 +1,8 @@
-import http from 'node:http';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
@@ -78,7 +78,9 @@ function startServer() {
           if (isInsideRoot(file) && (await fs.promises.stat(file)).isFile()) {
             const ext = path.extname(file);
             res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
-            fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+            fs.createReadStream(file)
+              .on('error', () => res.destroy())
+              .pipe(res);
             return;
           }
         }
@@ -101,7 +103,9 @@ async function waitForCdp(port, pageUrl, timeoutMs = 12000) {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
       if (res.ok) {
         const list = await res.json();
-        const page = list.find((t) => t.type === 'page' && t.url === pageUrl && t.webSocketDebuggerUrl);
+        const page = list.find(
+          (t) => t.type === 'page' && t.url === pageUrl && t.webSocketDebuggerUrl,
+        );
         if (page) return page.webSocketDebuggerUrl;
       }
     } catch {
@@ -215,7 +219,8 @@ async function evaluateWithRetry(send, expression, timeoutMs = 6000) {
 async function prepareHubCombatFrame() {
   const deadline = performance.now() + 5000;
   while (!document.querySelector('#btn-start')) {
-    if (performance.now() >= deadline) throw new Error('Lanternhold did not reach the title screen');
+    if (performance.now() >= deadline)
+      throw new Error('Lanternhold did not reach the title screen');
     await new Promise((r) => setTimeout(r, 50));
   }
 
@@ -265,22 +270,38 @@ async function prepareHubCombatFrame() {
   const readMarkers = () => {
     const { width, height } = map;
     const { data } = ctx.getImageData(0, 0, width, height);
-    let px = 0, pz = 0, ex = 0, ez = 0, playerPixels = 0, enemyPixels = 0;
+    let px = 0,
+      pz = 0,
+      ex = 0,
+      ez = 0,
+      playerPixels = 0,
+      enemyPixels = 0;
     for (let i = 0; i < data.length; i += 4) {
       const x = (i / 4) % width;
       const z = Math.floor(i / 4 / width);
-      const inHub = Math.abs((x - 8) * 41 / (width - 16) - 23.5) < 8 &&
-        Math.abs((z - 8) * 55 / (height - 16) - 27.5) < 8;
+      const inHub =
+        Math.abs(((x - 8) * 41) / (width - 16) - 23.5) < 8 &&
+        Math.abs(((z - 8) * 55) / (height - 16) - 27.5) < 8;
       if (data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255 && data[i + 3] === 255) {
-        px += x; pz += z; playerPixels++;
-      } else if (inHub && data[i] === 255 && data[i + 1] === 107 && data[i + 2] === 107 && data[i + 3] === 255) {
-        ex += x; ez += z; enemyPixels++;
+        px += x;
+        pz += z;
+        playerPixels++;
+      } else if (
+        inHub &&
+        data[i] === 255 &&
+        data[i + 1] === 107 &&
+        data[i + 2] === 107 &&
+        data[i + 3] === 255
+      ) {
+        ex += x;
+        ez += z;
+        enemyPixels++;
       }
     }
     if (!enemyPixels || !playerPixels) throw new Error('Could not locate Hub combatants');
     return {
-      dx: (ex / enemyPixels - px / playerPixels) * 41 / (width - 16),
-      dz: (ez / enemyPixels - pz / playerPixels) * 55 / (height - 16),
+      dx: ((ex / enemyPixels - px / playerPixels) * 41) / (width - 16),
+      dz: ((ez / enemyPixels - pz / playerPixels) * 55) / (height - 16),
     };
   };
 
@@ -300,10 +321,12 @@ async function prepareHubCombatFrame() {
   const lookY = Math.atan2(0.52, Math.hypot(target.dx, target.dz)) / sensitivity;
   const events = Math.ceil(Math.max(Math.abs(lookX), Math.abs(lookY)) / 180);
   for (let i = 0; i < events; i++) {
-    document.dispatchEvent(new MouseEvent('mousemove', {
-      movementX: lookX / events,
-      movementY: lookY / events,
-    }));
+    document.dispatchEvent(
+      new MouseEvent('mousemove', {
+        movementX: lookX / events,
+        movementY: lookY / events,
+      }),
+    );
   }
 
   key('Space', true);
@@ -364,7 +387,9 @@ async function runCombatBenchmark(arena) {
   }
   const report = window.__lanternholdBench.getReport();
   if (report.mode !== 'playing' || report.frameTime.sampleCount === 0) {
-    throw new Error(`${arena} trial ended in ${report.mode} with ${report.frameTime.sampleCount} samples`);
+    throw new Error(
+      `${arena} trial ended in ${report.mode} with ${report.frameTime.sampleCount} samples`,
+    );
   }
   return report;
 }
@@ -373,9 +398,16 @@ if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
   console.error('Missing dist/index.html. Run "npm run build" first.');
   process.exit(1);
 }
-if (!Number.isInteger(trialCount) || trialCount < 1 || trialCount > 10
-    || modes.some((mode) => !PROFILES.has(mode)) || new Set(modes).size !== modes.length) {
-  throw new Error(`Usage: npm run benchmark:m1 -- [--trials=1–10] [${[...PROFILES.keys()].join(' | ')} ...]`);
+if (
+  !Number.isInteger(trialCount) ||
+  trialCount < 1 ||
+  trialCount > 10 ||
+  modes.some((mode) => !PROFILES.has(mode)) ||
+  new Set(modes).size !== modes.length
+) {
+  throw new Error(
+    `Usage: npm run benchmark:m1 -- [--trials=1–10] [${[...PROFILES.keys()].join(' | ')} ...]`,
+  );
 }
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -394,19 +426,27 @@ try {
       const pageUrl = `http://127.0.0.1:${port}/?bench=1&dpr=1&${PROFILES.get(mode)}`;
       for (const arena of ['hub', 'vault']) {
         const screenshot = trial === 0 ? path.join(OUT_DIR, `${arena}-${mode}.png`) : null;
-        const report = await runInBrowserSession(browserPath, BASE_CDP_PORT + session++, pageUrl, async (send) => {
-          const capture = async () => {
-            const shot = await send('Page.captureScreenshot', { format: 'png' });
-            fs.writeFileSync(screenshot, Buffer.from(shot.data, 'base64'));
-          };
-          if (arena === 'hub') {
-            await evaluateWithRetry(send, `(${prepareHubCombatFrame.toString()})()`);
-            if (screenshot) await capture();
-          }
-          const result = await evaluateWithRetry(send, `(${runCombatBenchmark.toString()})(${JSON.stringify(arena)})`);
-          if (arena === 'vault' && screenshot) await capture();
-          return result;
-        });
+        const report = await runInBrowserSession(
+          browserPath,
+          BASE_CDP_PORT + session++,
+          pageUrl,
+          async (send) => {
+            const capture = async () => {
+              const shot = await send('Page.captureScreenshot', { format: 'png' });
+              fs.writeFileSync(screenshot, Buffer.from(shot.data, 'base64'));
+            };
+            if (arena === 'hub') {
+              await evaluateWithRetry(send, `(${prepareHubCombatFrame.toString()})()`);
+              if (screenshot) await capture();
+            }
+            const result = await evaluateWithRetry(
+              send,
+              `(${runCombatBenchmark.toString()})(${JSON.stringify(arena)})`,
+            );
+            if (arena === 'vault' && screenshot) await capture();
+            return result;
+          },
+        );
         results.push({
           trial: trial + 1,
           mode,
@@ -416,19 +456,26 @@ try {
         });
         const { frameTime, gpuFrameTime, shadowRefreshes, renderInfo } = report;
         console.log(
-          `Trial ${trial + 1}/${trialCount} ${mode} ${arena} | ${frameTime.sampleCount} frames | `
-          + `rAF p50/p95 ${frameTime.medianMs}/${frameTime.p95Ms} ms | GPU p50/p95 `
-          + `${gpuFrameTime ? `${gpuFrameTime.medianMs}/${gpuFrameTime.p95Ms} ms` : 'unavailable'} | `
-          + `last-frame calls ${renderInfo.calls} | shadow refreshes ${shadowRefreshes.hub}/${shadowRefreshes.vault}`,
+          `Trial ${trial + 1}/${trialCount} ${mode} ${arena} | ${frameTime.sampleCount} frames | ` +
+            `rAF p50/p95 ${frameTime.medianMs}/${frameTime.p95Ms} ms | GPU p50/p95 ` +
+            `${gpuFrameTime ? `${gpuFrameTime.medianMs}/${gpuFrameTime.p95Ms} ms` : 'unavailable'} | ` +
+            `last-frame calls ${renderInfo.calls} | shadow refreshes ${shadowRefreshes.hub}/${shadowRefreshes.vault}`,
         );
-        fs.writeFileSync(reportPath, JSON.stringify({
-          generatedAt: new Date().toISOString(),
-          viewport: VIEWPORT,
-          pixelRatio: 1,
-          trialCount,
-          modes,
-          results,
-        }, null, 2));
+        fs.writeFileSync(
+          reportPath,
+          JSON.stringify(
+            {
+              generatedAt: new Date().toISOString(),
+              viewport: VIEWPORT,
+              pixelRatio: 1,
+              trialCount,
+              modes,
+              results,
+            },
+            null,
+            2,
+          ),
+        );
       }
     }
   }

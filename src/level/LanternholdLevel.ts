@@ -7,28 +7,28 @@ import {
   type ServiceLantern,
 } from '../entities/Interactables';
 import type { SealId } from '../game/RunState';
-import { makeBoxFromCenter, type BoxCollider2D } from '../physics/collision';
+import { type BoxCollider2D, makeBoxFromCenter } from '../physics/collision';
 import { NavGrid } from '../physics/navgrid';
+import { createVolumetricLightShaft, type VolumetricShaftHandle } from '../vfx/VolumetricLight';
 import {
   CISTERN_BASIN,
   LEVEL_COLORS,
   LEVEL_ENEMY_SPECS,
   LEVEL_MEDKIT_SPAWNS,
   LEVEL_WALLS,
+  type LevelEnemySpec,
   MARA_ROUTE,
+  type MedkitSpawnSpec,
   VAULT_CHECKPOINT_THRESHOLD_Z,
   WALL_H,
-  type LevelEnemySpec,
-  type MedkitSpawnSpec,
   type WallBlock,
 } from './LanternholdData';
 import {
+  type BrickTextureSet,
   createContactShadowTexture,
   createEdgeAOTexture,
   createWoodTextures,
-  type BrickTextureSet,
 } from './ProceduralTextures';
-import { createVolumetricLightShaft, type VolumetricShaftHandle } from '../vfx/VolumetricLight';
 
 export type { LevelEnemySpec, MedkitSpawnSpec, WallBlock };
 
@@ -519,7 +519,9 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
       mesh.castShadow = true;
       group.add(mesh);
     }
-    colliders.push(makeBoxFromCenter(wall.x, wall.z, wall.width, wall.depth, undefined, wall.height));
+    colliders.push(
+      makeBoxFromCenter(wall.x, wall.z, wall.width, wall.depth, undefined, wall.height),
+    );
   }
 
   // Render all 4 sculpted dungeon stone variants in 4 InstancedMesh draw calls
@@ -608,7 +610,7 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
   group.add(lintel);
 
   const medallionMat = getMat(PILLAR_STONE);
-  const medallionGeo = new THREE.CylinderGeometry(0.58, 0.70, 0.34, 6).rotateX(Math.PI / 2);
+  const medallionGeo = new THREE.CylinderGeometry(0.58, 0.7, 0.34, 6).rotateX(Math.PI / 2);
   const blueMedallion = new THREE.Mesh(medallionGeo, medallionMat);
   blueMedallion.position.set(-1.62, 4.06, -7.94);
   const amberMedallion = new THREE.Mesh(medallionGeo, medallionMat);
@@ -631,7 +633,7 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
     emissiveIntensity: 0.85,
     flatShading: true,
   });
-  const amberSocket = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.50, 0.50), amberSocketMat);
+  const amberSocket = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), amberSocketMat);
   amberSocket.rotation.z = Math.PI / 4;
   amberSocket.position.set(1.62, 4.06, -7.72);
   group.add(amberSocket);
@@ -689,10 +691,18 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
   const longRim = new THREE.BoxGeometry(rimWidth, 0.13, basin.depth - 2 * (rimWidth + rimInset));
   for (const side of [-1, 1]) {
     const end = new THREE.Mesh(shortRim, rimMat);
-    end.position.set(basin.x, basin.height - 0.015, basin.z + side * ((basin.depth - rimWidth) / 2 - rimInset));
+    end.position.set(
+      basin.x,
+      basin.height - 0.015,
+      basin.z + side * ((basin.depth - rimWidth) / 2 - rimInset),
+    );
     end.receiveShadow = true;
     const edge = new THREE.Mesh(longRim, rimMat);
-    edge.position.set(basin.x + side * ((basin.width - rimWidth) / 2 - rimInset), basin.height - 0.015, basin.z);
+    edge.position.set(
+      basin.x + side * ((basin.width - rimWidth) / 2 - rimInset),
+      basin.height - 0.015,
+      basin.z,
+    );
     edge.receiveShadow = true;
     group.add(end, edge);
   }
@@ -945,13 +955,13 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
 
     const braceX = new THREE.Mesh(braceGeo, beamMat);
     braceX.position.set(px + inwardX * 0.72, WALL_H - 0.94, pz);
-    braceX.rotation.z = inwardX * -Math.PI / 4;
+    braceX.rotation.z = (inwardX * -Math.PI) / 4;
     braceX.castShadow = true;
     group.add(braceX);
 
     const braceZ = new THREE.Mesh(braceGeo, beamMat);
     braceZ.position.set(px, WALL_H - 0.94, pz + inwardZ * 0.72);
-    braceZ.rotation.x = inwardZ * Math.PI / 4;
+    braceZ.rotation.x = (inwardZ * Math.PI) / 4;
     braceZ.castShadow = true;
     group.add(braceZ);
   }
@@ -1028,7 +1038,10 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
     roughness: 0.8,
     flatShading: true,
   });
-  for (const [tx, tz] of [[-17.35, -1.62], [-18.25, 1.62]] as const) {
+  for (const [tx, tz] of [
+    [-17.35, -1.62],
+    [-18.25, 1.62],
+  ] as const) {
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.4, 6), trunkMat);
     trunk.position.set(tx, 0.7, tz);
     const foliage = new THREE.Mesh(new THREE.ConeGeometry(0.72, 2.2, 6), leafMat);
@@ -1092,12 +1105,7 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
   });
 
   // === PRINCESS MARA CELL & ESCAPE ROUTE ===
-  const mara = new MaraCellAndGuide(
-    0,
-    -24.2,
-    maraRoute,
-    serviceLanterns,
-  );
+  const mara = new MaraCellAndGuide(0, -24.2, maraRoute, serviceLanterns);
   group.add(mara.group);
   colliders.push(mara.collider);
 
@@ -1152,9 +1160,18 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
     new THREE.Vector3(0, 0, -lanternRadius), // 5: -Z
   ];
   const octEdges: [number, number][] = [
-    [0, 2], [0, 3], [0, 4], [0, 5], // upper pyramid ribs
-    [1, 2], [1, 3], [1, 4], [1, 5], // lower pyramid ribs
-    [2, 4], [4, 3], [3, 5], [5, 2], // equator ribs
+    [0, 2],
+    [0, 3],
+    [0, 4],
+    [0, 5], // upper pyramid ribs
+    [1, 2],
+    [1, 3],
+    [1, 4],
+    [1, 5], // lower pyramid ribs
+    [2, 4],
+    [4, 3],
+    [3, 5],
+    [5, 2], // equator ribs
   ];
   const upVec = new THREE.Vector3(0, 1, 0);
   for (const [aIdx, bIdx] of octEdges) {

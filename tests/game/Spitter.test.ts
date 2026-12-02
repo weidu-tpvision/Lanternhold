@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SIMULATION } from '../../src/config/balance';
-import { Spitter, type EnemyStepContext } from '../../src/entities/Enemy';
+import { type EnemyStepContext, Spitter } from '../../src/entities/Enemy';
 import { makeBoxFromCenter } from '../../src/physics/collision';
 import { NavGrid } from '../../src/physics/navgrid';
 

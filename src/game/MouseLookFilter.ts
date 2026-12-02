@@ -52,10 +52,7 @@ export class MouseLookFilter {
     }
 
     // Discard bogus OS/X11 pointer-warp outliers instead of clamping them into a large snap.
-    if (
-      Math.abs(dx) > MAX_VALID_POINTER_DELTA_PX ||
-      Math.abs(dy) > MAX_VALID_POINTER_DELTA_PX
-    ) {
+    if (Math.abs(dx) > MAX_VALID_POINTER_DELTA_PX || Math.abs(dy) > MAX_VALID_POINTER_DELTA_PX) {
       return;
     }
 
@@ -71,10 +68,7 @@ export class MouseLookFilter {
 
     if (this.pendingX !== 0 || this.pendingY !== 0) {
       const safeDt = Math.max(0, dtSeconds);
-      const alpha =
-        this.smoothingSeconds <= 0
-          ? 1
-          : 1 - Math.exp(-safeDt / this.smoothingSeconds);
+      const alpha = this.smoothingSeconds <= 0 ? 1 : 1 - Math.exp(-safeDt / this.smoothingSeconds);
 
       const stepX =
         Math.abs(this.pendingX) < RESIDUAL_EPSILON_PX ? this.pendingX : this.pendingX * alpha;

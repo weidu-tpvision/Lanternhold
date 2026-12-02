@@ -80,8 +80,24 @@ export const LEVEL_WALLS: readonly WallBlock[] = [
   // === ENTRANCE & EXIT HALL (West of Hub, x: -22..-9, z: -2.5..2.5) ===
   { x: -12, z: -3.0, width: 6, depth: 1, height: WALL_H, color: LEVEL_COLORS.darkStone },
   { x: -12, z: 3.0, width: 6, depth: 1, height: WALL_H, color: LEVEL_COLORS.darkStone },
-  { x: -18.5, z: -3.0, width: 7, depth: 1, height: 2.15, color: LEVEL_COLORS.darkStone, stonework: true },
-  { x: -18.5, z: 3.0, width: 7, depth: 1, height: 2.15, color: LEVEL_COLORS.darkStone, stonework: true },
+  {
+    x: -18.5,
+    z: -3.0,
+    width: 7,
+    depth: 1,
+    height: 2.15,
+    color: LEVEL_COLORS.darkStone,
+    stonework: true,
+  },
+  {
+    x: -18.5,
+    z: 3.0,
+    width: 7,
+    depth: 1,
+    height: 2.15,
+    color: LEVEL_COLORS.darkStone,
+    stonework: true,
+  },
   { x: -22.5, z: 0, width: 1, depth: 7, height: 2.2, color: 0x5c7a67 },
 
   // === CISTERN CORRIDOR (x: -7.25..-3.75, z: 9..13 — meets Hub & Cistern edge-to-edge) ===

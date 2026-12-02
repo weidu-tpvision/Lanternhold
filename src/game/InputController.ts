@@ -1,5 +1,5 @@
 import type { MovementInput } from '../entities/Player';
-import { MouseLookFilter, type LookDelta } from './MouseLookFilter';
+import { type LookDelta, MouseLookFilter } from './MouseLookFilter';
 import { WheelMoveController } from './WheelMove';
 
 export interface InputControllerCallbacks {
@@ -126,7 +126,9 @@ export class InputController {
       { signal },
     );
 
-    document.addEventListener('pointerlockerror', () => this.handlePointerLockFailure(), { signal });
+    document.addEventListener('pointerlockerror', () => this.handlePointerLockFailure(), {
+      signal,
+    });
 
     document.addEventListener(
       'mousemove',
@@ -154,7 +156,11 @@ export class InputController {
 
     try {
       const result = allowUnadjusted
-        ? (this.canvas.requestPointerLock as (options?: { unadjustedMovement?: boolean }) => Promise<void> | void)({
+        ? (
+            this.canvas.requestPointerLock as (options?: {
+              unadjustedMovement?: boolean;
+            }) => Promise<void> | void
+          )({
             unadjustedMovement: true,
           })
         : this.canvas.requestPointerLock();
@@ -197,7 +203,9 @@ export class InputController {
   private handlePointerLockFailure(request = this.pendingPlay): void {
     if (!request || this.pendingPlay !== request) return;
     this.pendingPlay = undefined;
-    this.callbacks.onPointerLockMessage('Mouse capture was blocked. Click the button again to retry.');
+    this.callbacks.onPointerLockMessage(
+      'Mouse capture was blocked. Click the button again to retry.',
+    );
   }
 
   private finishStartOrResume(): void {
@@ -235,14 +243,9 @@ export class InputController {
 
   public readMovementInput(): MovementInput {
     return {
-      forward:
-        this.keysDown.has('KeyW') ||
-        this.keysDown.has('ArrowUp') ||
-        this.wheelMove.forward,
+      forward: this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp') || this.wheelMove.forward,
       backward:
-        this.keysDown.has('KeyS') ||
-        this.keysDown.has('ArrowDown') ||
-        this.wheelMove.backward,
+        this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown') || this.wheelMove.backward,
       left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft'),
       right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight'),
       sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),

@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
 import { PROWLER, SIMULATION, VAULT_GUARDIAN } from '../../src/config/balance';
-import { Prowler, VaultGuardian, type EnemyStepContext } from '../../src/entities/Enemy';
+import { type EnemyStepContext, Prowler, VaultGuardian } from '../../src/entities/Enemy';
 import { DoorGate } from '../../src/entities/Interactables';
 import { Player } from '../../src/entities/Player';
 import { DEFAULT_SETTINGS } from '../../src/game/Settings';
@@ -12,7 +12,11 @@ vi.mock('../../src/level/ProceduralTextures', async () => {
   const { Texture } = await import('three');
   return {
     createContactShadowTexture: () => new Texture(),
-    createDoorTextures: () => ({ map: new Texture(), normalMap: new Texture(), roughnessMap: new Texture() }),
+    createDoorTextures: () => ({
+      map: new Texture(),
+      normalMap: new Texture(),
+      roughnessMap: new Texture(),
+    }),
   };
 });
 
@@ -68,7 +72,9 @@ describe('Prowler melee', () => {
     expect(decal.rotation.x).toBeCloseTo(-Math.PI / 2);
   });
   it('winds up and hits when the player stays within reach', () => {
-    const prowler = new Prowler('p1', 0, -19, { zone: { minX: -8, maxX: 8, minZ: -25, maxZ: -13 } });
+    const prowler = new Prowler('p1', 0, -19, {
+      zone: { minX: -8, maxX: 8, minZ: -25, maxZ: -13 },
+    });
     const ctx = createContext({ playerX: 0, playerZ: -17.5 });
 
     // Patrol -> chase -> windup
@@ -84,7 +90,9 @@ describe('Prowler melee', () => {
   });
 
   it('misses when the player steps out of melee reach during windup', () => {
-    const prowler = new Prowler('p1', 0, -19, { zone: { minX: -8, maxX: 8, minZ: -25, maxZ: -13 } });
+    const prowler = new Prowler('p1', 0, -19, {
+      zone: { minX: -8, maxX: 8, minZ: -25, maxZ: -13 },
+    });
     const ctx = createContext({ playerX: 0, playerZ: -17.5 });
 
     prowler.step(ctx);
@@ -121,7 +129,11 @@ describe('VaultGuardian', () => {
     // Move player aside so Guardian crashes into the south wall and becomes stunned
     ctx.playerX = 4.5;
     for (let i = 0; i < 120; i++) guardian.step(ctx);
-    expect(ctx.onGuardianCharge).toHaveBeenCalledWith('crash', expect.any(Number), expect.any(Number));
+    expect(ctx.onGuardianCharge).toHaveBeenCalledWith(
+      'crash',
+      expect.any(Number),
+      expect.any(Number),
+    );
 
     // Shot from in front (+Z) should not hit the back weak point
     const frontHit = guardian.getWeakPointHit(

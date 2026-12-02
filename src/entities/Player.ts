@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PLAYER } from '../config/balance';
 import type { UserSettings } from '../game/Settings';
 import { WeaponHeat, type WeaponStepResult } from '../game/WeaponHeat';
-import { moveWithSlide, type BoxCollider2D, type CircleCollider2D } from '../physics/collision';
+import { type BoxCollider2D, type CircleCollider2D, moveWithSlide } from '../physics/collision';
 import { raycastWorld, type Vec3 } from '../physics/raycast';
 
 const COOL_CRYSTAL_COLOR = new THREE.Color(0xffb838);
@@ -29,7 +29,7 @@ export function computeEffectiveFov(
   if (safeAspect <= REFERENCE_ASPECT) return baseFovDeg;
 
   const baseHalfRad = ((baseFovDeg * Math.PI) / 180) * 0.5;
-  const scale = Math.pow(REFERENCE_ASPECT / safeAspect, ultrawideBlend);
+  const scale = (REFERENCE_ASPECT / safeAspect) ** ultrawideBlend;
   const effectiveDeg = (2 * Math.atan(Math.tan(baseHalfRad) * scale) * 180) / Math.PI;
   return Math.max(MIN_EFFECTIVE_FOV_DEG, effectiveDeg);
 }
@@ -47,8 +47,11 @@ function chamferedSection(width: number, height: number, length: number, chamfer
   shape.lineTo(-x, y - chamfer);
   shape.lineTo(-x, -y + chamfer);
   shape.closePath();
-  return new THREE.ExtrudeGeometry(shape, { depth: length, bevelEnabled: false })
-    .translate(0, 0, -length / 2);
+  return new THREE.ExtrudeGeometry(shape, { depth: length, bevelEnabled: false }).translate(
+    0,
+    0,
+    -length / 2,
+  );
 }
 
 export interface MovementInput {

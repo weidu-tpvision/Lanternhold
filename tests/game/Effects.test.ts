@@ -1,4 +1,4 @@
-import { Mesh, Scene, Vector3 } from 'three';
+import { type Mesh, Scene, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { EffectsManager } from '../../src/vfx/Effects';
 
@@ -38,10 +38,9 @@ describe('Projectile effects', () => {
 
     const onMatDispose = vi.fn();
     for (const mesh of firstBatch) {
-      (mesh.material as { addEventListener: (type: string, fn: () => void) => void }).addEventListener(
-        'dispose',
-        onMatDispose,
-      );
+      (
+        mesh.material as { addEventListener: (type: string, fn: () => void) => void }
+      ).addEventListener('dispose', onMatDispose);
     }
 
     // Expire all effects so they return to the pool without disposing materials

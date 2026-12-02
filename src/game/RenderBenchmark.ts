@@ -106,9 +106,12 @@ export function parseRenderProfile(search: string): RenderProfile {
     fakeAO,
     pixelRatio,
     resolveDepth: parseBoolParam(params.get('resolveDepth')) ?? false,
-    bloomScale: parseBoolParam(params.get('bloom')) === false
-      ? 0
-      : params.get('bloomScale') === '0.5' ? 0.5 : 1,
+    bloomScale:
+      parseBoolParam(params.get('bloom')) === false
+        ? 0
+        : params.get('bloomScale') === '0.5'
+          ? 0.5
+          : 1,
     floorContactShadows: parseBoolParam(params.get('floorContactShadows')) ?? false,
     volumetricLights: parseBoolParam(params.get('volumetric')) ?? true,
     waterReflections: parseBoolParam(params.get('reflections')) ?? true,
@@ -119,10 +122,7 @@ export function parseRenderProfile(search: string): RenderProfile {
 
 function percentile(sorted: readonly number[], p: number): number {
   if (sorted.length === 0) return 0;
-  const idx = Math.min(
-    sorted.length - 1,
-    Math.max(0, Math.ceil((p / 100) * sorted.length) - 1),
-  );
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
   return sorted[idx];
 }
 

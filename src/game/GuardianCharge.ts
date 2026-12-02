@@ -36,7 +36,13 @@ export class GuardianCharge {
     const zLimit = z === 0 ? Infinity : ((z > 0 ? arena.maxZ : arena.minZ) - start.z) / z;
     const range = Math.min(VAULT_GUARDIAN.maxChargeRange, xLimit, zLimit);
     const stop = sweepSegmentVsWalls2D(
-      start.x, start.z, start.x + x * range, start.z + z * range, colliders, radius, 0,
+      start.x,
+      start.z,
+      start.x + x * range,
+      start.z + z * range,
+      colliders,
+      radius,
+      0,
     );
     const distance = stop === null ? range : range * stop;
     if (distance < 0.3) return false;
@@ -73,10 +79,17 @@ export class GuardianCharge {
     const travel = Math.min(this.distanceLeft, VAULT_GUARDIAN.chargeSpeed * dt);
     const nextX = this.position.x + this.direction.x * travel;
     const nextZ = this.position.z + this.direction.z * travel;
-    const hit = player && sweepSegmentVsCircle2D(
-      this.position.x, this.position.z, nextX, nextZ,
-      player.x, player.z, radius + PLAYER.radius,
-    );
+    const hit =
+      player &&
+      sweepSegmentVsCircle2D(
+        this.position.x,
+        this.position.z,
+        nextX,
+        nextZ,
+        player.x,
+        player.z,
+        radius + PLAYER.radius,
+      );
     if (hit !== null && (hit < 1 || travel < this.distanceLeft || !this.endsAtObstacle)) {
       this.position.x += this.direction.x * travel * hit;
       this.position.z += this.direction.z * travel * hit;
@@ -91,7 +104,9 @@ export class GuardianCharge {
     if (this.distanceLeft > 1e-8) return;
 
     this.phase = this.endsAtObstacle ? 'stunned' : 'recovering';
-    this.remaining = this.endsAtObstacle ? VAULT_GUARDIAN.stunSeconds : VAULT_GUARDIAN.recoverySeconds;
+    this.remaining = this.endsAtObstacle
+      ? VAULT_GUARDIAN.stunSeconds
+      : VAULT_GUARDIAN.recoverySeconds;
     if (this.endsAtObstacle) return 'crash';
   }
 }

@@ -1,8 +1,8 @@
-import http from 'node:http';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
@@ -57,7 +57,9 @@ function startServer() {
           if (isInsideRoot(file) && (await fs.promises.stat(file)).isFile()) {
             const ext = path.extname(file);
             res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
-            fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+            fs.createReadStream(file)
+              .on('error', () => res.destroy())
+              .pipe(res);
             return;
           }
         }
@@ -80,7 +82,9 @@ async function waitForCdp(port, pageUrl, timeoutMs = 10000) {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`);
       if (res.ok) {
         const list = await res.json();
-        const page = list.find((t) => t.type === 'page' && t.url === pageUrl && t.webSocketDebuggerUrl);
+        const page = list.find(
+          (t) => t.type === 'page' && t.url === pageUrl && t.webSocketDebuggerUrl,
+        );
         if (page) return page.webSocketDebuggerUrl;
       }
     } catch {
@@ -185,7 +189,9 @@ try {
     }
   }
   if (capture.exceptionDetails) {
-    throw new Error(capture.exceptionDetails.exception?.description ?? capture.exceptionDetails.text);
+    throw new Error(
+      capture.exceptionDetails.exception?.description ?? capture.exceptionDetails.text,
+    );
   }
 
   const shot = await send('Page.captureScreenshot', { format: 'png' });
@@ -211,7 +217,8 @@ try {
 async function prepareCombatFrame() {
   const deadline = performance.now() + 4000;
   while (!document.querySelector('#btn-start')) {
-    if (performance.now() >= deadline) throw new Error('Lanternhold did not reach the title screen');
+    if (performance.now() >= deadline)
+      throw new Error('Lanternhold did not reach the title screen');
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 
@@ -223,7 +230,7 @@ async function prepareCombatFrame() {
     document.dispatchEvent(new Event('pointerlockchange'));
     return Promise.resolve();
   };
-  Object.defineProperty(document, 'pointerLockElement', { get: () => locked ? viewport : null });
+  Object.defineProperty(document, 'pointerLockElement', { get: () => (locked ? viewport : null) });
 
   // Step the real game loop on demand so browser speed cannot change the shot timing.
   let nextFrame;
@@ -263,26 +270,39 @@ async function prepareCombatFrame() {
   const readMarkers = () => {
     const { width, height } = map;
     const { data } = ctx.getImageData(0, 0, width, height);
-    let px = 0, pz = 0, ex = 0, ez = 0, playerPixels = 0, enemyPixels = 0;
+    let px = 0,
+      pz = 0,
+      ex = 0,
+      ez = 0,
+      playerPixels = 0,
+      enemyPixels = 0;
     for (let i = 0; i < data.length; i += 4) {
       const x = (i / 4) % width;
       const z = Math.floor(i / 4 / width);
-      const inHub = Math.abs((x - 8) * 41 / (width - 16) - 23.5) < 8 &&
-        Math.abs((z - 8) * 55 / (height - 16) - 27.5) < 8;
+      const inHub =
+        Math.abs(((x - 8) * 41) / (width - 16) - 23.5) < 8 &&
+        Math.abs(((z - 8) * 55) / (height - 16) - 27.5) < 8;
       if (data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255 && data[i + 3] === 255) {
         px += x;
         pz += z;
         playerPixels++;
-      } else if (inHub && data[i] === 255 && data[i + 1] === 107 && data[i + 2] === 107 && data[i + 3] === 255) {
+      } else if (
+        inHub &&
+        data[i] === 255 &&
+        data[i + 1] === 107 &&
+        data[i + 2] === 107 &&
+        data[i + 3] === 255
+      ) {
         ex += x;
         ez += z;
         enemyPixels++;
       }
     }
-    if (!enemyPixels || !playerPixels) throw new Error('Could not locate the Hub combatants on the map');
+    if (!enemyPixels || !playerPixels)
+      throw new Error('Could not locate the Hub combatants on the map');
     return {
-      dx: (ex / enemyPixels - px / playerPixels) * 41 / (width - 16),
-      dz: (ez / enemyPixels - pz / playerPixels) * 55 / (height - 16),
+      dx: ((ex / enemyPixels - px / playerPixels) * 41) / (width - 16),
+      dz: ((ez / enemyPixels - pz / playerPixels) * 55) / (height - 16),
     };
   };
 
@@ -302,10 +322,12 @@ async function prepareCombatFrame() {
   const lookY = Math.atan2(0.52, Math.hypot(target.dx, target.dz)) / sensitivity;
   const events = Math.ceil(Math.max(Math.abs(lookX), Math.abs(lookY)) / 180);
   for (let i = 0; i < events; i++) {
-    document.dispatchEvent(new MouseEvent('mousemove', {
-      movementX: lookX / events,
-      movementY: lookY / events,
-    }));
+    document.dispatchEvent(
+      new MouseEvent('mousemove', {
+        movementX: lookX / events,
+        movementY: lookY / events,
+      }),
+    );
   }
 
   key('Space', true);

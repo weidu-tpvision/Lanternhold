@@ -2,9 +2,15 @@ import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { SoundEngine } from './audio/SoundEngine';
 import { INTERACT, MEDKIT, RIFLE, SIMULATION, SPITTER, VAULT_GUARDIAN } from './config/balance';
-import { Prowler, Spitter, VaultGuardian, type Enemy, type EnemyStepContext } from './entities/Enemy';
+import {
+  type Enemy,
+  type EnemyStepContext,
+  Prowler,
+  Spitter,
+  VaultGuardian,
+} from './entities/Enemy';
 import type { InteractTarget } from './entities/Interactables';
-import { Player, type MovementInput } from './entities/Player';
+import { type MovementInput, Player } from './entities/Player';
 import type { EncounterId } from './game/Encounter';
 import type { GuardianChargeEvent } from './game/GuardianCharge';
 import { InputController } from './game/InputController';
@@ -19,13 +25,13 @@ import {
   type LevelEnemySpec,
 } from './level/LanternholdLevel';
 import type { BoxCollider2D } from './physics/collision';
-import { rayVsCylinderY, raycastWorld } from './physics/raycast';
+import { raycastWorld, rayVsCylinderY } from './physics/raycast';
 import { HudAndMenus, type ScreenMode } from './ui/HudAndMenus';
 import { EffectsManager, MedkitPickup, type OrbProjectile } from './vfx/Effects';
 import {
-  RenderPipeline,
   type LanternholdBenchHandle,
   type LanternholdBenchReport,
+  RenderPipeline,
 } from './vfx/RenderPipeline';
 
 export type { LanternholdBenchHandle, LanternholdBenchReport };
@@ -112,7 +118,7 @@ export class Game {
       enableBenchmark,
     );
     this.player.viewmodelScene.environment = this.renderPipeline.envTexture;
-    this.player.viewmodelScene.environmentIntensity = 0.20;
+    this.player.viewmodelScene.environmentIntensity = 0.2;
 
     this.renderPipeline.installBenchmarkHandle(
       () => this.mode,
@@ -438,7 +444,11 @@ export class Game {
     this.sound.setVolume(next.volume);
   }
 
-  private findLookedAtInteractable(): { target: InteractTarget; prompt: string; locked: boolean } | null {
+  private findLookedAtInteractable(): {
+    target: InteractTarget;
+    prompt: string;
+    locked: boolean;
+  } | null {
     const { origin, dir } = this.player.getLookRay();
     const worldHit = raycastWorld(origin, dir, this.interactWallOccluders, INTERACT.maxRange);
     let nearestDist = worldHit.distance;
@@ -552,7 +562,8 @@ export class Game {
 
     for (const enemy of this.enemies) {
       if (!enemy.isAlive) continue;
-      const weak = enemy instanceof VaultGuardian ? enemy.getWeakPointHit(origin, dir, nearestDist) : null;
+      const weak =
+        enemy instanceof VaultGuardian ? enemy.getWeakPointHit(origin, dir, nearestDist) : null;
       const t = weak ?? rayVsCylinderY(origin, dir, enemy.getHurtbox(), nearestDist);
       if (t !== null && t < nearestDist) {
         nearestDist = t;
@@ -574,7 +585,10 @@ export class Game {
     this.sound.playRifleShot();
 
     if (hitEnemy) {
-      if (hitEnemy instanceof VaultGuardian && !hitEnemy.canTakeDamageFrom(this.player.x, this.player.z)) {
+      if (
+        hitEnemy instanceof VaultGuardian &&
+        !hitEnemy.canTakeDamageFrom(this.player.x, this.player.z)
+      ) {
         this.effects.spawnImpactSparks(impactPoint, 0xbfa4ff, 6);
         this.sound.playLockedBuzz();
         this.ui.showEventToast('Step inside the Vault to damage the Guardian.');
@@ -631,7 +645,10 @@ export class Game {
     switch (event) {
       case 'windup':
         this.sound.playGuardianWindup();
-        this.ui.showEventToast('Guardian charging! Dodge out of the lit path.', VAULT_GUARDIAN.windupSeconds + 0.3);
+        this.ui.showEventToast(
+          'Guardian charging! Dodge out of the lit path.',
+          VAULT_GUARDIAN.windupSeconds + 0.3,
+        );
         break;
       case 'launch':
         this.sound.playProwlerSwing();
@@ -639,7 +656,10 @@ export class Game {
       case 'crash':
         this.sound.playGuardianCrash();
         this.effects.spawnImpactSparks(new THREE.Vector3(x, 0.95, z), 0xcfb8b0, 10);
-        this.ui.showEventToast('Shoot the glowing crystal on its back!', VAULT_GUARDIAN.stunSeconds);
+        this.ui.showEventToast(
+          'Shoot the glowing crystal on its back!',
+          VAULT_GUARDIAN.stunSeconds,
+        );
         break;
     }
   }
@@ -650,7 +670,13 @@ export class Game {
       const enemy = this.enemies[i];
       if (enemy.isAlive) this.solidEnemies.push(enemy);
     }
-    const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings, this.solidEnemies);
+    const weaponRes = this.player.step(
+      dt,
+      input,
+      this.level.colliders,
+      this.settings,
+      this.solidEnemies,
+    );
     this.input.stepWheel(dt);
     if (weaponRes.fired) {
       this.resolvePlayerShot();
@@ -667,7 +693,10 @@ export class Game {
     }
 
     // Arm Vault entrance checkpoint once when crossing into the Vault
-    if (isInVaultCheckpointArea(this.player.x, this.player.z) && this.runState.armVaultCheckpoint()) {
+    if (
+      isInVaultCheckpointArea(this.player.x, this.player.z) &&
+      this.runState.armVaultCheckpoint()
+    ) {
       this.runMetrics.saveCheckpoint();
       this.sound.playCheckpoint();
       this.ui.setCheckpointAvailable(true);
@@ -806,11 +835,31 @@ export class Game {
         this.ui.updateMinimap({
           walls: this.level.colliders,
           doors: [
-            { collider: this.level.doors.cisternEntry.collider, opened: this.level.doors.cisternEntry.opened, color: '#4fc3f7' },
-            { collider: this.level.doors.forgeEntry.collider, opened: this.level.doors.forgeEntry.opened, color: '#ffb703' },
-            { collider: this.level.doors.vault.collider, opened: this.level.doors.vault.opened, color: '#d4a5ff' },
-            { collider: this.level.doors.service.collider, opened: this.level.doors.service.opened, color: '#ffd166' },
-            { collider: this.level.doors.exit.collider, opened: this.level.doors.exit.opened, color: '#74e39a' },
+            {
+              collider: this.level.doors.cisternEntry.collider,
+              opened: this.level.doors.cisternEntry.opened,
+              color: '#4fc3f7',
+            },
+            {
+              collider: this.level.doors.forgeEntry.collider,
+              opened: this.level.doors.forgeEntry.opened,
+              color: '#ffb703',
+            },
+            {
+              collider: this.level.doors.vault.collider,
+              opened: this.level.doors.vault.opened,
+              color: '#d4a5ff',
+            },
+            {
+              collider: this.level.doors.service.collider,
+              opened: this.level.doors.service.opened,
+              color: '#ffd166',
+            },
+            {
+              collider: this.level.doors.exit.collider,
+              opened: this.level.doors.exit.opened,
+              color: '#74e39a',
+            },
           ],
           playerX: this.player.x,
           playerZ: this.player.z,
@@ -818,12 +867,20 @@ export class Game {
           enemies: this.enemies
             .filter((e) => e.isAlive)
             .map((e) => ({ x: e.x, z: e.z, kind: e.kind })),
-          medkits: this.medkits
-            .filter((k) => !k.collected)
-            .map((k) => ({ x: k.x, z: k.z })),
+          medkits: this.medkits.filter((k) => !k.collected).map((k) => ({ x: k.x, z: k.z })),
           seals: [
-            { x: this.level.seals.blue.x, z: this.level.seals.blue.z, id: 'blue', active: this.runState.activatedSeals.has('blue') },
-            { x: this.level.seals.amber.x, z: this.level.seals.amber.z, id: 'amber', active: this.runState.activatedSeals.has('amber') },
+            {
+              x: this.level.seals.blue.x,
+              z: this.level.seals.blue.z,
+              id: 'blue',
+              active: this.runState.activatedSeals.has('blue'),
+            },
+            {
+              x: this.level.seals.amber.x,
+              z: this.level.seals.amber.z,
+              id: 'amber',
+              active: this.runState.activatedSeals.has('amber'),
+            },
           ],
           maraX: maraPos.x,
           maraZ: maraPos.z,
@@ -832,7 +889,10 @@ export class Game {
       }
 
       if (this.mode === 'playing') {
-        const renderAlpha = Math.max(0, Math.min(1, this.accumulator / SIMULATION.fixedStepSeconds));
+        const renderAlpha = Math.max(
+          0,
+          Math.min(1, this.accumulator / SIMULATION.fixedStepSeconds),
+        );
         this.player.applyRenderInterpolation(
           renderAlpha,
           this.settings.motionEffects,
