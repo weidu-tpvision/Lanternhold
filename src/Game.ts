@@ -37,6 +37,7 @@ import { RoomColorGradePass } from './vfx/ColorGradePass';
 import { EffectsManager, MedkitPickup, type OrbProjectile } from './vfx/Effects';
 
 const VICTORY_SHOT_SECONDS = 2.2;
+const WHEEL_MOVE_HOLD_SECONDS = 0.22;
 
 class ScaledBloomPass extends UnrealBloomPass {
   constructor(private readonly scale: number) {
@@ -117,6 +118,8 @@ export class Game {
   private readonly mouseLookFilter = new MouseLookFilter();
   private fireHeld = false;
   private interactRequested = false;
+  private wheelMoveDirection: -1 | 0 | 1 = 0;
+  private wheelMoveRemaining = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.canvas = canvas;
@@ -545,11 +548,23 @@ export class Game {
     );
 
     window.addEventListener(
+      'wheel',
+      (event) => {
+        if (this.mode !== 'playing' || document.pointerLockElement !== this.canvas) {
+          return;
+        }
+        if (event.deltaY === 0) return;
+        event.preventDefault();
+        this.wheelMoveDirection = event.deltaY < 0 ? 1 : -1;
+        this.wheelMoveRemaining = WHEEL_MOVE_HOLD_SECONDS;
+      },
+      { passive: false, signal },
+    );
+
+    window.addEventListener(
       'blur',
       () => {
-        this.keysDown.clear();
-        this.fireHeld = false;
-        this.interactRequested = false;
+        this.clearInputs();
         if (this.mode === 'playing') {
           this.pauseGame();
         } else {
@@ -649,14 +664,20 @@ export class Game {
     this.ui.setPointerLockMessage('Mouse capture was blocked. Click the button again to retry.');
   }
 
+  private clearInputs(): void {
+    this.keysDown.clear();
+    this.fireHeld = false;
+    this.interactRequested = false;
+    this.wheelMoveDirection = 0;
+    this.wheelMoveRemaining = 0;
+  }
+
   private finishStartOrResume(): void {
     const request = this.pendingPlay;
     if (!request) return;
     this.pendingPlay = undefined;
     request.prepare?.();
-    this.keysDown.clear();
-    this.fireHeld = false;
-    this.interactRequested = false;
+    this.clearInputs();
     this.mode = 'playing';
     this.activeClockMark = performance.now();
     this.ui.setMode('playing');
@@ -677,9 +698,7 @@ export class Game {
   private pauseGame(): void {
     this.stopRunClock();
     this.mouseLookFilter.reset();
-    this.keysDown.clear();
-    this.fireHeld = false;
-    this.interactRequested = false;
+    this.clearInputs();
     this.mode = 'paused';
     this.ui.setMode('paused');
     if (document.pointerLockElement === this.canvas) {
@@ -690,9 +709,7 @@ export class Game {
   private triggerDefeat(): void {
     this.stopRunClock();
     this.runState.markLost();
-    this.keysDown.clear();
-    this.fireHeld = false;
-    this.interactRequested = false;
+    this.clearInputs();
     this.mode = 'lost';
     this.ui.setMode('lost');
     if (document.pointerLockElement === this.canvas) {
@@ -702,9 +719,7 @@ export class Game {
 
   private triggerVictory(): void {
     this.stopRunClock();
-    this.keysDown.clear();
-    this.fireHeld = false;
-    this.interactRequested = false;
+    this.clearInputs();
     this.sound.playVictoryFanfare();
     this.level.doors.exit.setOpen(true, true);
     this.invalidateDoorShadow(this.level.doors.exit);
@@ -757,8 +772,14 @@ export class Game {
 
   private readMovementInput(): MovementInput {
     return {
-      forward: this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp'),
-      backward: this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown'),
+      forward:
+        this.keysDown.has('KeyW') ||
+        this.keysDown.has('ArrowUp') ||
+        this.wheelMoveDirection > 0,
+      backward:
+        this.keysDown.has('KeyS') ||
+        this.keysDown.has('ArrowDown') ||
+        this.wheelMoveDirection < 0,
       left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft'),
       right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight'),
       sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),
@@ -1164,6 +1185,12 @@ export class Game {
       while (this.accumulator >= SIMULATION.fixedStepSeconds && this.mode === 'playing') {
         this.stepSimulation(SIMULATION.fixedStepSeconds, input);
         this.accumulator -= SIMULATION.fixedStepSeconds;
+      }
+      if (this.wheelMoveRemaining > 0) {
+        this.wheelMoveRemaining = Math.max(0, this.wheelMoveRemaining - clampedDt);
+        if (this.wheelMoveRemaining === 0) {
+          this.wheelMoveDirection = 0;
+        }
       }
 
       const looked = this.findLookedAtInteractable();
