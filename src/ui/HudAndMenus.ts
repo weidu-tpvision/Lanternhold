@@ -171,7 +171,7 @@ export class HudAndMenus {
           free Princess Mara, and escape through the fortress gate!
         </p>
         <div class="controls-grid">
-          <div><kbd>W A S D</kbd> Move</div>
+          <div><kbd>W A S D / Wheel</kbd> Move</div>
           <div><kbd>Shift</kbd> Sprint</div>
           <div><kbd>Click / Space</kbd> Fire</div>
           <div><kbd>E</kbd> Activate / Rescue</div>

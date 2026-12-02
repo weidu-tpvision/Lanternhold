@@ -24,6 +24,7 @@ import {
 import { ClearTimeRecord, RunMetrics } from './game/RunRecap';
 import { RunState, type SealId } from './game/RunState';
 import { loadSettings, saveSettings, type UserSettings } from './game/Settings';
+import { WheelMoveController } from './game/WheelMove';
 import { isInVaultCheckpointArea } from './level/LanternholdData';
 import {
   buildLanternholdLevel,
@@ -37,7 +38,6 @@ import { RoomColorGradePass } from './vfx/ColorGradePass';
 import { EffectsManager, MedkitPickup, type OrbProjectile } from './vfx/Effects';
 
 const VICTORY_SHOT_SECONDS = 2.2;
-const WHEEL_MOVE_HOLD_SECONDS = 0.22;
 
 class ScaledBloomPass extends UnrealBloomPass {
   constructor(private readonly scale: number) {
@@ -116,10 +116,9 @@ export class Game {
   private readonly keysDown = new Set<string>();
   private readonly eventsAbort = new AbortController();
   private readonly mouseLookFilter = new MouseLookFilter();
+  private readonly wheelMove = new WheelMoveController();
   private fireHeld = false;
   private interactRequested = false;
-  private wheelMoveDirection: -1 | 0 | 1 = 0;
-  private wheelMoveRemaining = 0;
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.canvas = canvas;
@@ -553,10 +552,9 @@ export class Game {
         if (this.mode !== 'playing' || document.pointerLockElement !== this.canvas) {
           return;
         }
-        if (event.deltaY === 0) return;
-        event.preventDefault();
-        this.wheelMoveDirection = event.deltaY < 0 ? 1 : -1;
-        this.wheelMoveRemaining = WHEEL_MOVE_HOLD_SECONDS;
+        if (this.wheelMove.pushWheelDelta(event.deltaY)) {
+          event.preventDefault();
+        }
       },
       { passive: false, signal },
     );
@@ -668,8 +666,7 @@ export class Game {
     this.keysDown.clear();
     this.fireHeld = false;
     this.interactRequested = false;
-    this.wheelMoveDirection = 0;
-    this.wheelMoveRemaining = 0;
+    this.wheelMove.reset();
   }
 
   private finishStartOrResume(): void {
@@ -775,11 +772,11 @@ export class Game {
       forward:
         this.keysDown.has('KeyW') ||
         this.keysDown.has('ArrowUp') ||
-        this.wheelMoveDirection > 0,
+        this.wheelMove.forward,
       backward:
         this.keysDown.has('KeyS') ||
         this.keysDown.has('ArrowDown') ||
-        this.wheelMoveDirection < 0,
+        this.wheelMove.backward,
       left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft'),
       right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight'),
       sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),
@@ -997,6 +994,7 @@ export class Game {
   private stepSimulation(dt: number, input: MovementInput): void {
     const solidEnemies = this.enemies.filter((enemy) => enemy.isAlive);
     const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings, solidEnemies);
+    this.wheelMove.step(dt);
     if (weaponRes.fired) {
       this.resolvePlayerShot();
     }
@@ -1181,16 +1179,10 @@ export class Game {
         this.player.applyLookDelta(look.dx, look.dy, this.settings.sensitivity);
       }
       this.accumulator += clampedDt;
-      const input = this.readMovementInput();
       while (this.accumulator >= SIMULATION.fixedStepSeconds && this.mode === 'playing') {
+        const input = this.readMovementInput();
         this.stepSimulation(SIMULATION.fixedStepSeconds, input);
         this.accumulator -= SIMULATION.fixedStepSeconds;
-      }
-      if (this.wheelMoveRemaining > 0) {
-        this.wheelMoveRemaining = Math.max(0, this.wheelMoveRemaining - clampedDt);
-        if (this.wheelMoveRemaining === 0) {
-          this.wheelMoveDirection = 0;
-        }
       }
 
       const looked = this.findLookedAtInteractable();

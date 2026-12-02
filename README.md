@@ -32,7 +32,7 @@ The Hub uses cool slate stone, staggered flagstones, and a warm pool of light be
 
 | Action | Input |
 | --- | --- |
-| Move | `W` `A` `S` `D` (or Arrow keys) |
+| Move | `W` `A` `S` `D`, Arrow keys, or Mouse Wheel (forward/back) |
 | Sprint | Hold `Shift` (no stamina bar) |
 | Look | Mouse (Pointer Lock) |
 | Fire | Hold Left Mouse Button or `Space` |
