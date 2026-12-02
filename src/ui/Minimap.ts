@@ -1,3 +1,4 @@
+import { ROOM_BOUNDS, WORLD_MAP_BOUNDS, type ZoneRect } from '../level/RoomZones';
 import type { BoxCollider2D } from '../physics/collision';
 
 export interface MinimapDoorInfo {
@@ -19,11 +20,6 @@ export interface MinimapData {
   maraZ: number;
   exitOpen: boolean;
 }
-
-const WORLD_MIN_X = -23.5;
-const WORLD_MAX_X = 17.5;
-const WORLD_MIN_Z = -27.5;
-const WORLD_MAX_Z = 27.5;
 
 const CSS_W = 168;
 const CSS_H = 216;
@@ -84,37 +80,30 @@ export class Minimap {
 
   private toCanvasX(wx: number): number {
     const pad = 8;
-    const t = (wx - WORLD_MIN_X) / (WORLD_MAX_X - WORLD_MIN_X);
+    const t = (wx - WORLD_MAP_BOUNDS.minX) / (WORLD_MAP_BOUNDS.maxX - WORLD_MAP_BOUNDS.minX);
     return pad + t * (CSS_W - pad * 2);
   }
 
   private toCanvasY(wz: number): number {
     const pad = 8;
-    const t = (wz - WORLD_MIN_Z) / (WORLD_MAX_Z - WORLD_MIN_Z);
+    const t = (wz - WORLD_MAP_BOUNDS.minZ) / (WORLD_MAP_BOUNDS.maxZ - WORLD_MAP_BOUNDS.minZ);
     return pad + t * (CSS_H - pad * 2);
   }
 
-  private drawRoomTint(
-    ctx: CanvasRenderingContext2D,
-    minX: number,
-    maxX: number,
-    minZ: number,
-    maxZ: number,
-    fill: string,
-  ): void {
-    const x1 = this.toCanvasX(minX);
-    const y1 = this.toCanvasY(minZ);
-    const x2 = this.toCanvasX(maxX);
-    const y2 = this.toCanvasY(maxZ);
+  private drawRoomTint(ctx: CanvasRenderingContext2D, rect: ZoneRect, fill: string): void {
+    const x1 = this.toCanvasX(rect.minX);
+    const y1 = this.toCanvasY(rect.minZ);
+    const x2 = this.toCanvasX(rect.maxX);
+    const y2 = this.toCanvasY(rect.maxZ);
     ctx.fillStyle = fill;
     ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
   }
 
   private drawStaticLayer(ctx: CanvasRenderingContext2D, walls: readonly BoxCollider2D[]): void {
-    this.drawRoomTint(ctx, -8, 8, -8, 8, 'rgba(255, 184, 77, 0.10)'); // Hub
-    this.drawRoomTint(ctx, -16, -3.5, 14, 26, 'rgba(79, 195, 247, 0.14)'); // Cistern
-    this.drawRoomTint(ctx, 3.5, 16, 14, 26, 'rgba(255, 140, 66, 0.14)'); // Forge
-    this.drawRoomTint(ctx, -8, 8, -26, -13, 'rgba(199, 146, 255, 0.14)'); // Vault
+    this.drawRoomTint(ctx, ROOM_BOUNDS.hub, 'rgba(255, 184, 77, 0.10)');
+    this.drawRoomTint(ctx, ROOM_BOUNDS.cistern, 'rgba(79, 195, 247, 0.14)');
+    this.drawRoomTint(ctx, ROOM_BOUNDS.forge, 'rgba(255, 140, 66, 0.14)');
+    this.drawRoomTint(ctx, ROOM_BOUNDS.vault, 'rgba(199, 146, 255, 0.14)');
 
     // Static walls
     ctx.fillStyle = 'rgba(170, 182, 206, 0.58)';
@@ -157,10 +146,7 @@ export class Minimap {
     // Dynamic Exit backdrop & label
     this.drawRoomTint(
       ctx,
-      -22,
-      -14.5,
-      -2.5,
-      2.5,
+      ROOM_BOUNDS.courtyard,
       data.exitOpen ? 'rgba(116, 227, 154, 0.25)' : 'rgba(116, 227, 154, 0.08)',
     );
 

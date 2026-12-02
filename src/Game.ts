@@ -1,10 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { SoundEngine } from './audio/SoundEngine';
 import { INTERACT, MEDKIT, RIFLE, SIMULATION, SPITTER, VAULT_GUARDIAN } from './config/balance';
@@ -13,82 +7,36 @@ import type { InteractTarget } from './entities/Interactables';
 import { Player, type MovementInput } from './entities/Player';
 import type { EncounterId } from './game/Encounter';
 import type { GuardianChargeEvent } from './game/GuardianCharge';
-import { MouseLookFilter } from './game/MouseLookFilter';
-import {
-  FrameTimeRecorder,
-  parseRenderProfile,
-  RenderGpuTimer,
-  type FrameTimeStats,
-  type RenderProfile,
-} from './game/RenderBenchmark';
+import { InputController } from './game/InputController';
+import { parseRenderProfile, type RenderProfile } from './game/RenderBenchmark';
 import { ClearTimeRecord, RunMetrics } from './game/RunRecap';
 import { RunState, type SealId } from './game/RunState';
 import { loadSettings, saveSettings, type UserSettings } from './game/Settings';
-import { WheelMoveController } from './game/WheelMove';
 import { isInVaultCheckpointArea } from './level/LanternholdData';
 import {
   buildLanternholdLevel,
   type LanternholdLevelData,
   type LevelEnemySpec,
 } from './level/LanternholdLevel';
-import { RoomIndirectLight } from './level/RoomIndirectLight';
 import type { BoxCollider2D } from './physics/collision';
 import { rayVsCylinderY, raycastWorld } from './physics/raycast';
 import { HudAndMenus, type ScreenMode } from './ui/HudAndMenus';
-import { RoomColorGradePass } from './vfx/ColorGradePass';
 import { EffectsManager, MedkitPickup, type OrbProjectile } from './vfx/Effects';
+import {
+  RenderPipeline,
+  type LanternholdBenchHandle,
+  type LanternholdBenchReport,
+} from './vfx/RenderPipeline';
+
+export type { LanternholdBenchHandle, LanternholdBenchReport };
 
 const VICTORY_SHOT_SECONDS = 2.2;
 
-class ScaledBloomPass extends UnrealBloomPass {
-  constructor(private readonly scale: number) {
-    super(new THREE.Vector2(1, 1), 0.22, 0.42, 1.08);
-  }
-
-  override setSize(width: number, height: number): void {
-    super.setSize(Math.max(32, width * this.scale), Math.max(32, height * this.scale));
-  }
-}
-
-export interface LanternholdBenchReport {
-  profile: RenderProfile;
-  viewport: { width: number; height: number; pixelRatio: number };
-  gpu: { vendor: string; renderer: string };
-  renderInfo: { calls: number; triangles: number; lines: number; points: number };
-  frameTime: FrameTimeStats;
-  gpuFrameTime: FrameTimeStats | null;
-  shadowRefreshes: { hub: number; vault: number };
-  mode: ScreenMode;
-}
-
-export interface LanternholdBenchHandle {
-  getReport: () => LanternholdBenchReport;
-  resetFrameTime: () => void;
-  enterVaultBenchmark: () => void;
-}
-
-declare global {
-  interface Window {
-    __lanternholdBench?: LanternholdBenchHandle;
-  }
-}
-
 export class Game {
-  private readonly canvas: HTMLCanvasElement;
-  private readonly renderer: THREE.WebGLRenderer;
-  private readonly envRenderTarget: THREE.WebGLRenderTarget;
-  private readonly composer: EffectComposer;
-  private readonly colorGradePass?: RoomColorGradePass;
-  private readonly indirectLight?: RoomIndirectLight;
   private readonly renderProfile: RenderProfile;
-  private readonly frameTimeRecorder?: FrameTimeRecorder;
-  private readonly gpuTimer?: RenderGpuTimer;
-  private readonly shadowRefreshes = { hub: 0, vault: 0 };
-  private readonly dirtyShadowLights = new Set<THREE.PointLight>();
-  private readonly shadowFrustum = new THREE.Frustum();
-  private readonly shadowViewProjection = new THREE.Matrix4();
-  private readonly shadowInfluence = new THREE.Sphere();
-  private readonly pixelRatio: number;
+  private readonly renderPipeline: RenderPipeline;
+  private readonly input: InputController;
+  private readonly resizeAbort = new AbortController();
   private readonly scene: THREE.Scene;
   private readonly player: Player;
   private readonly ui: HudAndMenus;
@@ -103,7 +51,7 @@ export class Game {
   private readonly solidEnemies: Enemy[] = [];
   private interactWallOccluders: BoxCollider2D[] = [];
   private readonly interactCandidates: InteractTarget[] = [];
-  private enemyStepCtx!: EnemyStepContext;
+  private readonly enemyStepCtx: EnemyStepContext;
   private pendingDamage = 0;
   private enemyEncounterMap = new Map<string, EncounterId>();
   private orbs: OrbProjectile[] = [];
@@ -115,58 +63,16 @@ export class Game {
   private accumulator = 0;
   private lastTimestamp = 0;
   private activeClockMark: number | null = null;
-  private pendingPlay?: { prepare?: () => void };
   private rafId = 0;
   private victoryShotRemaining = 0;
 
-  private readonly keysDown = new Set<string>();
-  private readonly eventsAbort = new AbortController();
-  private readonly mouseLookFilter = new MouseLookFilter();
-  private readonly wheelMove = new WheelMoveController();
-  private fireHeld = false;
-  private interactRequested = false;
-
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
-    this.canvas = canvas;
     this.settings = loadSettings();
     this.renderProfile = parseRenderProfile(window.location.search);
-    this.pixelRatio = this.renderProfile.pixelRatio ?? Math.min(window.devicePixelRatio, 2);
-
-    this.renderer = new THREE.WebGLRenderer({
-      canvas: this.canvas,
-      antialias: true,
-      powerPreference: 'high-performance',
-    });
-    this.renderer.setPixelRatio(this.pixelRatio);
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.autoClear = false;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
-    if (new URLSearchParams(window.location.search).get('bench') === '1') {
-      this.frameTimeRecorder = new FrameTimeRecorder(30, 1200);
-      const gl = this.renderer.getContext();
-      if ('beginQuery' in gl) this.gpuTimer = new RenderGpuTimer(gl);
-      this.renderer.info.autoReset = false;
-    }
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x212638);
     this.scene.fog = new THREE.FogExp2(0x212638, 0.014);
-
-    // Lightweight procedural environment map for soft stone, brass, and crystal reflections
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
-    roomEnv.dispose();
-    pmrem.dispose();
-    this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.16;
-    if (this.renderProfile.indirectLight) {
-      this.indirectLight = new RoomIndirectLight(0.28);
-      this.scene.add(this.indirectLight.probe);
-    }
 
     this.sound = new SoundEngine();
     this.sound.setVolume(this.settings.volume);
@@ -195,76 +101,32 @@ export class Game {
     };
 
     this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
-    this.player.viewmodelScene.environment = this.envRenderTarget.texture;
-    this.player.viewmodelScene.environmentIntensity = 0.20;
     this.scene.add(this.player.camera);
 
-    // HDR post-processing pipeline for selective emissive bloom (lanterns, torches, bolts, seals)
-    const composerTarget =
-      this.renderProfile.msaaSamples > 0
-        ? new THREE.WebGLRenderTarget(
-            Math.max(1, Math.floor(window.innerWidth * this.pixelRatio)),
-            Math.max(1, Math.floor(window.innerHeight * this.pixelRatio)),
-            {
-              type: THREE.HalfFloatType,
-              samples: this.renderProfile.msaaSamples,
-              // Post-processing reads world color. GTAO renders its own depth.
-              resolveDepthBuffer: this.renderProfile.resolveDepth,
-            },
-          )
-        : undefined;
-    this.composer = new EffectComposer(this.renderer, composerTarget);
-    this.composer.setPixelRatio(this.pixelRatio);
-    this.composer.setSize(window.innerWidth, window.innerHeight);
-    this.composer.addPass(new RenderPass(this.scene, this.player.camera));
-    if (this.renderProfile.gtao) {
-      const gtaoPass = new GTAOPass(
-        this.scene,
-        this.player.camera,
-        Math.max(1, Math.floor(window.innerWidth * this.pixelRatio)),
-        Math.max(1, Math.floor(window.innerHeight * this.pixelRatio)),
-      );
-      gtaoPass.output = GTAOPass.OUTPUT.Default;
-      gtaoPass.updateGtaoMaterial({
-        radius: 0.45,
-        distanceExponent: 1.5,
-        thickness: 1.0,
-        scale: 1.0,
-        samples: 16,
-      });
-      this.composer.addPass(gtaoPass);
-    }
-    if (this.renderProfile.bloomScale > 0) {
-      this.composer.addPass(new ScaledBloomPass(this.renderProfile.bloomScale));
-    }
-    this.composer.addPass(new OutputPass());
-    if (this.renderProfile.colorGrade) {
-      this.colorGradePass = new RoomColorGradePass();
-      this.composer.addPass(this.colorGradePass);
-    }
+    const enableBenchmark = new URLSearchParams(window.location.search).get('bench') === '1';
+    this.renderPipeline = new RenderPipeline(
+      canvas,
+      this.scene,
+      this.player.camera,
+      this.renderProfile,
+      enableBenchmark,
+    );
+    this.player.viewmodelScene.environment = this.renderPipeline.envTexture;
+    this.player.viewmodelScene.environmentIntensity = 0.20;
 
-    const recorder = this.frameTimeRecorder;
-    if (recorder) {
-      window.__lanternholdBench = {
-        getReport: () => this.getBenchmarkReport(recorder),
-        resetFrameTime: () => {
-          recorder.reset();
-          this.gpuTimer?.reset();
-          this.shadowRefreshes.hub = 0;
-          this.shadowRefreshes.vault = 0;
-        },
-        enterVaultBenchmark: () => {
-          this.runState.phase = 'vault_open';
-          this.runState.armVaultCheckpoint();
-          this.rebuildFromVaultCheckpoint();
-          this.mode = 'playing';
-          this.ui.setMode('playing');
-        },
-      };
-    }
+    this.renderPipeline.installBenchmarkHandle(
+      () => this.mode,
+      () => {
+        this.runState.phase = 'vault_open';
+        this.runState.armVaultCheckpoint();
+        this.rebuildFromVaultCheckpoint();
+        this.mode = 'playing';
+        this.ui.setMode('playing');
+      },
+    );
 
     this.ui = new HudAndMenus(uiRoot, this.settings, {
-      onPlay: () => this.startOrResume(),
+      onPlay: () => this.input.requestStartOrResume(),
       onRetryCheckpoint: () => this.retryFromCheckpoint(),
       onRestart: () => this.restartRun(),
       onViewRecap: () => this.showVictoryRecap(),
@@ -272,8 +134,25 @@ export class Game {
     });
     this.ui.setMode('title');
 
+    this.input = new InputController(canvas, {
+      isPlaying: () => this.mode === 'playing',
+      onPause: () => this.pauseGame(),
+      onToggleMinimap: () => this.ui.toggleMinimap(),
+      onStartOrResume: (prepare) => this.finishStartOrResume(prepare),
+      onPointerLockMessage: (msg) => this.ui.setPointerLockMessage(msg),
+      onUnlockAudio: () => this.sound.unlock(),
+    });
+
+    window.addEventListener(
+      'resize',
+      () => {
+        this.player.setAspect(window.innerWidth / window.innerHeight);
+        this.renderPipeline.setSize(window.innerWidth, window.innerHeight);
+      },
+      { signal: this.resizeAbort.signal },
+    );
+
     this.rebuildRun();
-    this.bindEvents();
   }
 
   public start(): void {
@@ -283,56 +162,14 @@ export class Game {
 
   public dispose(): void {
     window.cancelAnimationFrame(this.rafId);
-    this.eventsAbort.abort();
-    this.pendingPlay = undefined;
-    if (document.pointerLockElement === this.canvas) {
-      document.exitPointerLock();
-    }
+    this.resizeAbort.abort();
+    this.input.dispose();
     this.clearRunScene();
     this.effects.dispose();
     this.sound.dispose();
     this.ui.dispose();
     this.disposeObject3D(this.player.viewmodelScene);
-    this.indirectLight?.probe.dispose();
-    this.envRenderTarget.dispose();
-    for (const pass of this.composer.passes) {
-      pass.dispose();
-    }
-    this.composer.dispose();
-    this.gpuTimer?.reset();
-    this.renderer.dispose();
-    delete window.__lanternholdBench;
-  }
-
-  private getBenchmarkReport(recorder: FrameTimeRecorder): LanternholdBenchReport {
-    const gl = this.renderer.getContext();
-    const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
-    const vendor = debugExt
-      ? String(gl.getParameter(debugExt.UNMASKED_VENDOR_WEBGL))
-      : String(gl.getParameter(gl.VENDOR));
-    const rendererName = debugExt
-      ? String(gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL))
-      : String(gl.getParameter(gl.RENDERER));
-
-    return {
-      profile: { ...this.renderProfile },
-      viewport: {
-        width: window.innerWidth,
-        height: window.innerHeight,
-        pixelRatio: this.pixelRatio,
-      },
-      gpu: { vendor, renderer: rendererName },
-      renderInfo: {
-        calls: this.renderer.info.render.calls,
-        triangles: this.renderer.info.render.triangles,
-        lines: this.renderer.info.render.lines,
-        points: this.renderer.info.render.points,
-      },
-      frameTime: recorder.getStats(),
-      gpuFrameTime: this.gpuTimer?.getStats() ?? null,
-      shadowRefreshes: { ...this.shadowRefreshes },
-      mode: this.mode,
-    };
+    this.renderPipeline.dispose();
   }
 
   private disposeObject3D(root: THREE.Object3D): void {
@@ -360,7 +197,7 @@ export class Game {
   }
 
   private clearRunScene(): void {
-    this.dirtyShadowLights.clear();
+    this.renderPipeline.clearDirtyShadows();
     if (this.level) {
       this.scene.remove(this.level.group);
       this.disposeObject3D(this.level.group);
@@ -407,13 +244,18 @@ export class Game {
     if (this.renderProfile.floorContactShadows) enemy.enableFloorContactShadow();
     this.enemyEncounterMap.set(spec.id, spec.encounterId);
     this.scene.add(enemy.group);
-    this.invalidateShadowsAt(enemy.x, enemy.z, enemy.radius * 3);
+    this.renderPipeline.invalidateShadowsAt(
+      this.level.shadowLights,
+      enemy.x,
+      enemy.z,
+      enemy.radius * 3,
+    );
   }
 
-  private rebuildRun(): void {
+  private mountFreshLevel(): void {
     this.clearRunScene();
     this.escapeSpawned = false;
-    this.interactRequested = false;
+    this.input.clearInputs();
 
     this.level = buildLanternholdLevel({
       fakeAO: this.renderProfile.fakeAO,
@@ -424,6 +266,17 @@ export class Game {
       (c) => c.id !== 'mara-cell' && !c.id?.startsWith('seal-'),
     );
     this.scene.add(this.level.group);
+  }
+
+  private finalizeLevelReset(spawnX: number, spawnZ: number, spawnYaw: number): void {
+    this.player.reset(spawnX, spawnZ, spawnYaw);
+    this.renderPipeline.updateAtmosphere(this.player.x, this.player.z, 0, true);
+    this.level.shadowLights.hub.shadow.needsUpdate = true;
+    this.level.shadowLights.vault.shadow.needsUpdate = true;
+  }
+
+  private rebuildRun(): void {
+    this.mountFreshLevel();
 
     // Pre-register every encounter's enemy IDs (including escape enemies before spawning!)
     const encounterIds: Record<EncounterId, string[]> = {
@@ -452,11 +305,7 @@ export class Game {
     }
 
     this.ui.setCheckpointAvailable(false);
-    this.player.reset(this.level.spawn.x, this.level.spawn.z, this.level.spawn.yaw);
-    this.indirectLight?.update(this.player.x, this.player.z, 0, true);
-    this.colorGradePass?.update(this.player.x, this.player.z, 0, true);
-    this.level.shadowLights.hub.shadow.needsUpdate = true;
-    this.level.shadowLights.vault.shadow.needsUpdate = true;
+    this.finalizeLevelReset(this.level.spawn.x, this.level.spawn.z, this.level.spawn.yaw);
   }
 
   private rebuildFromVaultCheckpoint(): void {
@@ -466,26 +315,16 @@ export class Game {
     }
     this.runMetrics.restoreCheckpoint();
 
-    this.clearRunScene();
-    this.escapeSpawned = false;
-    this.interactRequested = false;
+    this.mountFreshLevel();
 
-    this.level = buildLanternholdLevel({
-      fakeAO: this.renderProfile.fakeAO,
-      volumetricLights: this.renderProfile.volumetricLights,
-      waterReflections: this.renderProfile.waterReflections,
-    });
-    this.interactWallOccluders = this.level.colliders.filter(
-      (c) => c.id !== 'mara-cell' && !c.id?.startsWith('seal-'),
-    );
-    this.scene.add(this.level.group);
-
-    // Pre-vault doors open instantly and both seal sockets lit
+    // Pre-vault doors open instantly and both seal sockets & pedestals lit
     this.level.doors.cisternEntry.setOpen(true, true);
     this.level.doors.forgeEntry.setOpen(true, true);
     this.level.doors.vault.setOpen(true, true);
     this.level.vaultSockets.blueMat.emissiveIntensity = 1.4;
     this.level.vaultSockets.amberMat.emissiveIntensity = 1.4;
+    this.level.seals.blue.step(0, true, true);
+    this.level.seals.amber.step(0, true, true);
 
     // Spawn only the Vault encounter (pre-vault cleared, escape inactive until Mara freed)
     for (const spec of this.level.enemySpecs) {
@@ -504,210 +343,15 @@ export class Game {
     }
 
     this.ui.setCheckpointAvailable(true);
-    this.player.reset(
+    this.finalizeLevelReset(
       this.level.checkpointSpawn.x,
       this.level.checkpointSpawn.z,
       this.level.checkpointSpawn.yaw,
     );
-    this.indirectLight?.update(this.player.x, this.player.z, 0, true);
-    this.colorGradePass?.update(this.player.x, this.player.z, 0, true);
-    this.level.shadowLights.hub.shadow.needsUpdate = true;
-    this.level.shadowLights.vault.shadow.needsUpdate = true;
   }
 
-  private bindEvents(): void {
-    const { signal } = this.eventsAbort;
-
-    window.addEventListener(
-      'resize',
-      () => {
-        this.player.setAspect(window.innerWidth / window.innerHeight);
-        this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.composer.setSize(window.innerWidth, window.innerHeight);
-      },
-      { signal },
-    );
-
-    window.addEventListener(
-      'keydown',
-      (event) => {
-        if (event.code === 'Escape' && this.mode === 'playing') {
-          this.pauseGame();
-          return;
-        }
-        if (event.code === 'Space' && this.mode === 'playing') {
-          event.preventDefault();
-        }
-        if (event.code === 'KeyE' && !event.repeat && this.mode === 'playing') {
-          this.interactRequested = true;
-        }
-        if (event.code === 'KeyM' && !event.repeat && this.mode === 'playing') {
-          this.ui.toggleMinimap();
-        }
-        this.keysDown.add(event.code);
-      },
-      { signal },
-    );
-
-    window.addEventListener(
-      'keyup',
-      (event) => {
-        this.keysDown.delete(event.code);
-      },
-      { signal },
-    );
-
-    window.addEventListener(
-      'mousedown',
-      (event) => {
-        if (event.button !== 0) return;
-        if (this.mode !== 'playing' || document.pointerLockElement !== this.canvas) {
-          return;
-        }
-        this.fireHeld = true;
-      },
-      { signal },
-    );
-
-    window.addEventListener(
-      'mouseup',
-      (event) => {
-        if (event.button === 0) {
-          this.fireHeld = false;
-        }
-      },
-      { signal },
-    );
-
-    window.addEventListener(
-      'wheel',
-      (event) => {
-        if (this.mode !== 'playing' || document.pointerLockElement !== this.canvas) {
-          return;
-        }
-        if (this.wheelMove.pushWheelDelta(event.deltaY)) {
-          event.preventDefault();
-        }
-      },
-      { passive: false, signal },
-    );
-
-    window.addEventListener(
-      'blur',
-      () => {
-        this.clearInputs();
-        if (this.mode === 'playing') {
-          this.pauseGame();
-        } else {
-          this.handlePointerLockFailure();
-        }
-      },
-      { signal },
-    );
-
-    document.addEventListener(
-      'pointerlockchange',
-      () => {
-        const locked = document.pointerLockElement === this.canvas;
-        if (locked) {
-          this.mouseLookFilter.onPointerLocked();
-          if (this.pendingPlay) this.finishStartOrResume();
-          else if (this.mode !== 'playing') document.exitPointerLock();
-        } else {
-          this.mouseLookFilter.reset();
-          if (this.mode === 'playing') this.pauseGame();
-        }
-      },
-      { signal },
-    );
-
-    document.addEventListener('pointerlockerror', () => this.handlePointerLockFailure(), { signal });
-
-    document.addEventListener(
-      'mousemove',
-      (event) => {
-        if (this.mode !== 'playing') return;
-        if (document.pointerLockElement !== this.canvas) return;
-        this.mouseLookFilter.push(event.movementX, event.movementY, event.isTrusted);
-      },
-      { signal },
-    );
-  }
-
-  private requestCanvasPointerLock(
-    request: { prepare?: () => void },
-    allowUnadjusted: boolean,
-  ): void {
-    const onResolved = () => {
-      if (this.pendingPlay !== request) return;
-      if (document.pointerLockElement === this.canvas) {
-        this.finishStartOrResume();
-      } else {
-        this.handlePointerLockFailure(request);
-      }
-    };
-
-    try {
-      const result = allowUnadjusted
-        ? (this.canvas.requestPointerLock as (options?: { unadjustedMovement?: boolean }) => Promise<void> | void)({
-            unadjustedMovement: true,
-          })
-        : this.canvas.requestPointerLock();
-      // Older browsers return void and notify through the document events.
-      result?.then(onResolved, (error: unknown) => {
-        if (
-          allowUnadjusted &&
-          this.pendingPlay === request &&
-          error instanceof DOMException &&
-          error.name === 'NotSupportedError'
-        ) {
-          this.requestCanvasPointerLock(request, false);
-          return;
-        }
-        this.handlePointerLockFailure(request);
-      });
-    } catch {
-      if (allowUnadjusted && this.pendingPlay === request) {
-        this.requestCanvasPointerLock(request, false);
-        return;
-      }
-      this.handlePointerLockFailure(request);
-    }
-  }
-
-  private startOrResume(prepare?: () => void): void {
-    if (this.pendingPlay) return;
-    this.sound.unlock();
-    this.ui.setPointerLockMessage('');
-    const request = { prepare };
-    this.pendingPlay = request;
-    if (document.pointerLockElement === this.canvas) {
-      this.finishStartOrResume();
-      return;
-    }
-
-    this.requestCanvasPointerLock(request, true);
-  }
-
-  private handlePointerLockFailure(request = this.pendingPlay): void {
-    if (!request || this.pendingPlay !== request) return;
-    this.pendingPlay = undefined;
-    this.ui.setPointerLockMessage('Mouse capture was blocked. Click the button again to retry.');
-  }
-
-  private clearInputs(): void {
-    this.keysDown.clear();
-    this.fireHeld = false;
-    this.interactRequested = false;
-    this.wheelMove.reset();
-  }
-
-  private finishStartOrResume(): void {
-    const request = this.pendingPlay;
-    if (!request) return;
-    this.pendingPlay = undefined;
-    request.prepare?.();
-    this.clearInputs();
+  private finishStartOrResume(prepare?: () => void): void {
+    prepare?.();
     this.mode = 'playing';
     this.activeClockMark = performance.now();
     this.ui.setMode('playing');
@@ -727,32 +371,28 @@ export class Game {
 
   private pauseGame(): void {
     this.stopRunClock();
-    this.mouseLookFilter.reset();
-    this.clearInputs();
+    this.input.resetLookFilter();
+    this.input.clearInputs();
     this.mode = 'paused';
     this.ui.setMode('paused');
-    if (document.pointerLockElement === this.canvas) {
-      document.exitPointerLock();
-    }
+    this.input.exitPointerLock();
   }
 
   private triggerDefeat(): void {
     this.stopRunClock();
     this.runState.markLost();
-    this.clearInputs();
+    this.input.clearInputs();
     this.mode = 'lost';
     this.ui.setMode('lost');
-    if (document.pointerLockElement === this.canvas) {
-      document.exitPointerLock();
-    }
+    this.input.exitPointerLock();
   }
 
   private triggerVictory(): void {
     this.stopRunClock();
-    this.clearInputs();
+    this.input.clearInputs();
     this.sound.playVictoryFanfare();
     this.level.doors.exit.setOpen(true, true);
-    this.invalidateDoorShadow(this.level.doors.exit);
+    this.renderPipeline.invalidateDoorShadow(this.level.shadowLights, this.level.doors.exit);
     this.level.mara.placeOutsideForVictory(-18.15, -0.58);
     // Look back from the courtyard so Mara and the open gate share the frame.
     this.player.camera.position.set(-21.1, 1.74, 0.05);
@@ -767,9 +407,7 @@ export class Game {
     this.victoryShotRemaining = VICTORY_SHOT_SECONDS;
     this.mode = 'epilogue';
     this.ui.setMode('epilogue');
-    if (document.pointerLockElement === this.canvas) {
-      document.exitPointerLock();
-    }
+    this.input.exitPointerLock();
   }
 
   private showVictoryRecap(): void {
@@ -779,14 +417,14 @@ export class Game {
   }
 
   private restartRun(): void {
-    this.startOrResume(() => {
+    this.input.requestStartOrResume(() => {
       this.ui.clearTransientFeedback();
       this.rebuildRun();
     });
   }
 
   private retryFromCheckpoint(): void {
-    this.startOrResume(() => {
+    this.input.requestStartOrResume(() => {
       this.ui.clearTransientFeedback();
       this.rebuildFromVaultCheckpoint();
       this.ui.showEventToast('Retrying from Vault Checkpoint');
@@ -798,23 +436,6 @@ export class Game {
     saveSettings(next);
     this.player.applySettings(next);
     this.sound.setVolume(next.volume);
-  }
-
-  private readMovementInput(): MovementInput {
-    return {
-      forward:
-        this.keysDown.has('KeyW') ||
-        this.keysDown.has('ArrowUp') ||
-        this.wheelMove.forward,
-      backward:
-        this.keysDown.has('KeyS') ||
-        this.keysDown.has('ArrowDown') ||
-        this.wheelMove.backward,
-      left: this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft'),
-      right: this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight'),
-      sprint: this.keysDown.has('ShiftLeft') || this.keysDown.has('ShiftRight'),
-      firing: this.fireHeld || this.keysDown.has('Space'),
-    };
   }
 
   private findLookedAtInteractable(): { target: InteractTarget; prompt: string; locked: boolean } | null {
@@ -1030,7 +651,7 @@ export class Game {
       if (enemy.isAlive) this.solidEnemies.push(enemy);
     }
     const weaponRes = this.player.step(dt, input, this.level.colliders, this.settings, this.solidEnemies);
-    this.wheelMove.step(dt);
+    this.input.stepWheel(dt);
     if (weaponRes.fired) {
       this.resolvePlayerShot();
     }
@@ -1041,8 +662,7 @@ export class Game {
       this.sound.playCooled();
     }
 
-    if (this.interactRequested) {
-      this.interactRequested = false;
+    if (this.input.consumeInteractRequested()) {
       this.handleInteract();
     }
 
@@ -1069,7 +689,9 @@ export class Game {
 
     // Step doors, seals, and Mara
     for (const door of Object.values(this.level.doors)) {
-      if (door.step(dt)) this.invalidateDoorShadow(door);
+      if (door.step(dt)) {
+        this.renderPipeline.invalidateDoorShadow(this.level.shadowLights, door);
+      }
     }
     this.level.seals.blue.step(
       dt,
@@ -1097,9 +719,14 @@ export class Game {
       // Active enemies animate even while stationary. Include both ends of a move
       // so crossing out of a light's range or disappearing clears the old shadow.
       const shadowRadius = enemy.radius * 3;
-      this.invalidateShadowsAt(x, z, shadowRadius);
+      this.renderPipeline.invalidateShadowsAt(this.level.shadowLights, x, z, shadowRadius);
       if (enemy.x !== x || enemy.z !== z) {
-        this.invalidateShadowsAt(enemy.x, enemy.z, shadowRadius);
+        this.renderPipeline.invalidateShadowsAt(
+          this.level.shadowLights,
+          enemy.x,
+          enemy.z,
+          shadowRadius,
+        );
       }
     }
 
@@ -1143,71 +770,22 @@ export class Game {
     this.ui.stepEffects(dt);
   }
 
-  private maybeDirtyShadowLight(light: THREE.PointLight, x: number, z: number, radius: number): void {
-    if (this.dirtyShadowLights.has(light)) return;
-    const dx = x - light.position.x;
-    const dz = z - light.position.z;
-    const reach = light.distance + radius;
-    if (dx * dx + dz * dz <= reach * reach) this.dirtyShadowLights.add(light);
-  }
-
-  private invalidateShadowsAt(x: number, z: number, radius: number): void {
-    const { hub, vault } = this.level.shadowLights;
-    this.maybeDirtyShadowLight(hub, x, z, radius);
-    this.maybeDirtyShadowLight(vault, x, z, radius);
-  }
-
-  private invalidateDoorShadow(door: LanternholdLevelData['doors']['vault']): void {
-    const { minX, maxX, minZ, maxZ } = door.collider;
-    this.invalidateShadowsAt(
-      door.group.position.x,
-      door.group.position.z,
-      Math.hypot(maxX - minX, maxZ - minZ) / 2,
-    );
-  }
-
-  private isShadowLightOccluded(light: THREE.PointLight): boolean {
-    if (light !== this.level.shadowLights.vault) return false;
-    const { vault, service } = this.level.doors;
-    if (!vault.isClosed || !service.isClosed) return false;
-    // The Vault and its entry corridor (x < 8.5, z < -8.5) are sealed off while both doors are closed.
-    return !(this.player.x < 8.5 && this.player.z < -8.5);
-  }
-
-  private updateShadowCasting(): void {
-    if (this.dirtyShadowLights.size === 0) return;
-    const camera = this.player.camera;
-    camera.updateWorldMatrix(true, false);
-    this.shadowViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.shadowFrustum.setFromProjectionMatrix(this.shadowViewProjection);
-
-    for (const light of this.dirtyShadowLights) {
-      if (this.isShadowLightOccluded(light)) continue;
-      this.shadowInfluence.center.copy(light.position);
-      this.shadowInfluence.radius = light.distance;
-      if (this.shadowFrustum.intersectsSphere(this.shadowInfluence)) {
-        light.shadow.needsUpdate = true;
-        this.dirtyShadowLights.delete(light);
-      }
-    }
-  }
-
   private loop(timestamp: number): void {
     const rawDeltaMs = timestamp - this.lastTimestamp;
-    const measuring = this.frameTimeRecorder?.record(rawDeltaMs) ?? false;
+    const measuring = this.renderPipeline.recordFrameDelta(rawDeltaMs);
     const rawDt = rawDeltaMs / 1000;
     this.lastTimestamp = timestamp;
     const clampedDt = Math.min(Math.max(rawDt, 0), SIMULATION.maxFrameDeltaSeconds);
 
     if (this.mode === 'playing') {
       this.advanceRunClock(timestamp);
-      const look = this.mouseLookFilter?.consume(clampedDt);
-      if (look && (look.dx !== 0 || look.dy !== 0)) {
+      const look = this.input.consumeLookDelta(clampedDt);
+      if (look.dx !== 0 || look.dy !== 0) {
         this.player.applyLookDelta(look.dx, look.dy, this.settings.sensitivity);
       }
       this.accumulator += clampedDt;
       while (this.accumulator >= SIMULATION.fixedStepSeconds && this.mode === 'playing') {
-        const input = this.readMovementInput();
+        const input = this.input.readMovementInput();
         this.stepSimulation(SIMULATION.fixedStepSeconds, input);
         this.accumulator -= SIMULATION.fixedStepSeconds;
       }
@@ -1279,24 +857,17 @@ export class Game {
       }
     }
 
-    this.level.updateWaterReflections(this.player.x, this.player.z);
-    this.indirectLight?.update(this.player.camera.position.x, this.player.camera.position.z, clampedDt);
-    this.colorGradePass?.update(this.player.camera.position.x, this.player.camera.position.z, clampedDt);
-    this.updateShadowCasting();
-    const { hub, vault } = this.level.shadowLights;
-    const refreshHub = measuring && hub.shadow.needsUpdate;
-    const refreshVault = measuring && vault.shadow.needsUpdate;
-    if (this.frameTimeRecorder) this.renderer.info.reset();
-    this.gpuTimer?.beginFrame(measuring);
-    this.renderer.clear();
-    this.composer.render();
-    if (this.mode !== 'epilogue' && this.mode !== 'won') {
-      this.renderer.clearDepth();
-      this.renderer.render(this.player.viewmodelScene, this.player.viewmodelCamera);
-    }
-    this.gpuTimer?.endFrame();
-    if (refreshHub && !hub.shadow.needsUpdate) this.shadowRefreshes.hub++;
-    if (refreshVault && !vault.shadow.needsUpdate) this.shadowRefreshes.vault++;
+    this.renderPipeline.renderFrame({
+      camera: this.player.camera,
+      viewmodelScene: this.player.viewmodelScene,
+      viewmodelCamera: this.player.viewmodelCamera,
+      level: this.level,
+      playerX: this.player.x,
+      playerZ: this.player.z,
+      dt: clampedDt,
+      renderViewmodel: this.mode !== 'epilogue' && this.mode !== 'won',
+      measuring,
+    });
     this.rafId = window.requestAnimationFrame((t) => this.loop(t));
   }
 }

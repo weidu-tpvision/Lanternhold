@@ -39,12 +39,16 @@ describe('Render pose interpolation', () => {
         updateWaterReflections: vi.fn(),
       },
       advanceRunClock: vi.fn(),
-      readMovementInput: vi.fn(),
+      input: {
+        consumeLookDelta: () => ({ dx: 0, dy: 0 }),
+        readMovementInput: vi.fn(),
+      },
       findLookedAtInteractable: () => null,
-      updateShadowCasting: vi.fn(),
       ui: { updateHud: vi.fn(), updateMinimap: vi.fn(), isMinimapVisible: () => true },
-      renderer: { clear: vi.fn() },
-      composer: { render: vi.fn() },
+      renderPipeline: {
+        recordFrameDelta: () => false,
+        renderFrame: vi.fn(),
+      },
     });
     game.stepSimulation = () => {
       game.mode = 'epilogue';
@@ -59,7 +63,7 @@ describe('Render pose interpolation', () => {
       vi.unstubAllGlobals();
     }
 
-    expect(game.composer.render).toHaveBeenCalledOnce();
+    expect(game.renderPipeline.renderFrame).toHaveBeenCalledOnce();
     expect(player.camera.position).toEqual(victoryPosition);
     const expectedDirection = victoryTarget.clone().sub(victoryPosition).normalize();
     expect(player.camera.getWorldDirection(new THREE.Vector3()).distanceTo(expectedDirection))

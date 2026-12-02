@@ -4,18 +4,36 @@
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private volume = 0.7;
 
   public setVolume(vol: number): void {
     this.volume = Math.max(0, Math.min(1, vol));
+    if (this.ctx && this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.01);
+    }
   }
 
   public unlock(): void {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
-        this.ctx = new AudioCtx();
+        const ctx = new AudioCtx();
+        const masterGain = ctx.createGain();
+        masterGain.gain.value = this.volume;
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -10;
+        compressor.knee.value = 12;
+        compressor.ratio.value = 8;
+        compressor.attack.value = 0.003;
+        compressor.release.value = 0.12;
+        masterGain.connect(compressor);
+        compressor.connect(ctx.destination);
+        this.ctx = ctx;
+        this.masterGain = masterGain;
+        this.compressor = compressor;
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -27,6 +45,10 @@ export class SoundEngine {
 
   public dispose(): void {
     this.noiseBuffer = null;
+    this.masterGain?.disconnect();
+    this.compressor?.disconnect();
+    this.masterGain = null;
+    this.compressor = null;
     if (this.ctx) {
       this.ctx.close().catch(() => {
         // Ignore close errors if context is already closed
@@ -56,7 +78,7 @@ export class SoundEngine {
     gainPeak: number,
     delay = 0,
   ): void {
-    if (!this.ctx || this.volume <= 0.001) return;
+    if (!this.ctx || !this.masterGain || this.volume <= 0.001) return;
     const now = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -65,19 +87,18 @@ export class SoundEngine {
     osc.frequency.setValueAtTime(startFreq, now);
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
 
-    const peak = gainPeak * this.volume;
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + Math.min(0.015, duration * 0.2));
+    gain.gain.linearRampToValueAtTime(gainPeak, now + Math.min(0.015, duration * 0.2));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + duration + 0.01);
   }
 
   private playNoise(duration: number, gainPeak: number, filterFreq: number): void {
-    if (!this.ctx || this.volume <= 0.001) return;
+    if (!this.ctx || !this.masterGain || this.volume <= 0.001) return;
     const noise = this.ctx.createBufferSource();
     noise.buffer = this.getNoiseBuffer(this.ctx);
     noise.loop = true;
@@ -89,12 +110,12 @@ export class SoundEngine {
 
     const gain = this.ctx.createGain();
     const now = this.ctx.currentTime;
-    gain.gain.setValueAtTime(gainPeak * this.volume, now);
+    gain.gain.setValueAtTime(gainPeak, now);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     noise.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain);
     noise.start(now);
     noise.stop(now + duration + 0.01);
   }
