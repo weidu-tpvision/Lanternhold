@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ENEMY_COMMON, PLAYER, PROWLER, SPITTER, VAULT_GUARDIAN } from '../config/balance';
 import { GuardianCharge, type GuardianChargeEvent } from '../game/GuardianCharge';
 import { createContactShadowTexture } from '../level/ProceduralTextures';
-import { moveWithSlide, type BoxCollider2D, type Vec2XZ } from '../physics/collision';
+import { moveWithSlide, type BoxCollider2D, type CircleCollider2D, type Vec2XZ } from '../physics/collision';
 import type { NavGrid } from '../physics/navgrid';
 import { hasLineOfSight2D, type CylinderHurtbox, type Vec3 } from '../physics/raycast';
 
@@ -50,6 +50,7 @@ export interface EnemyStepContext {
   playerAlive: boolean;
   colliders: readonly BoxCollider2D[];
   navGrid: NavGrid;
+  otherEnemies?: readonly (CircleCollider2D & { id?: string })[];
   onMeleeHitPlayer: (damage: number) => void;
   onSpawnOrb: (x: number, y: number, z: number, dirX: number, dirZ: number) => void;
   onProwlerWindup: () => void;
@@ -112,6 +113,8 @@ export abstract class Enemy {
   private prevZ: number;
   private prevYaw = 0;
   private defeatEmitted = false;
+  private readonly collisionBodies: CircleCollider2D[] = [];
+  private readonly playerBody: CircleCollider2D = { x: 0, z: 0, radius: PLAYER.radius };
   private readonly contactShadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
   constructor(params: {
@@ -229,6 +232,9 @@ export abstract class Enemy {
     if (this.health <= 0) {
       this.state = 'defeated';
       this.defeatTimer = 0;
+      this.hitFlashTimer = 0;
+      this.bodyMat.emissive.setHex(0x000000);
+      this.bodyMat.emissiveIntensity = 0;
       const defeatedNow = !this.defeatEmitted;
       this.defeatEmitted = true;
       return { defeatedNow, stars: defeatedNow ? this.stars : 0 };
@@ -343,6 +349,20 @@ export abstract class Enemy {
     const nx = (dx / dist) * moveDist;
     const nz = (dz / dist) * moveDist;
 
+    this.collisionBodies.length = 0;
+    if (ctx.playerAlive) {
+      this.playerBody.x = ctx.playerX;
+      this.playerBody.z = ctx.playerZ;
+      this.collisionBodies.push(this.playerBody);
+    }
+    if (ctx.otherEnemies) {
+      for (let i = 0; i < ctx.otherEnemies.length; i++) {
+        const other = ctx.otherEnemies[i];
+        if (other.id === this.id) continue;
+        this.collisionBodies.push(other);
+      }
+    }
+
     const moved = moveWithSlide(
       this.x,
       this.z,
@@ -350,7 +370,7 @@ export abstract class Enemy {
       nz,
       this.radius,
       ctx.colliders,
-      ctx.playerAlive ? [{ x: ctx.playerX, z: ctx.playerZ, radius: PLAYER.radius }] : [],
+      this.collisionBodies,
     );
 
     const x = this.zone ? Math.max(this.zone.minX, Math.min(this.zone.maxX, moved.x)) : moved.x;
@@ -694,7 +714,23 @@ export class VaultGuardian extends Prowler {
       (origin.z - this.z) * Math.cos(this.yaw);
     if (fromFront >= 0) return null;
 
-    this.weakPoint.getWorldPosition(this.weakPointSphere.center);
+    // Compute weak-point center directly from simulation state so hit detection
+    // never depends on the previous frame's interpolated group transform.
+    const lx = this.weakPoint.position.x * this.visualRoot.scale.x;
+    const ly = this.weakPoint.position.y * this.visualRoot.scale.y;
+    const lz = this.weakPoint.position.z * this.visualRoot.scale.z;
+    const rx = this.visualRoot.rotation.x;
+    const cosRx = Math.cos(rx);
+    const sinRx = Math.sin(rx);
+    const ry = ly * cosRx - lz * sinRx + this.visualRoot.position.y;
+    const rz = ly * sinRx + lz * cosRx;
+    const cosYaw = Math.cos(this.yaw);
+    const sinYaw = Math.sin(this.yaw);
+    this.weakPointSphere.center.set(
+      this.x + lx * cosYaw + rz * sinYaw,
+      ry,
+      this.z - lx * sinYaw + rz * cosYaw,
+    );
     this.aimRay.origin.set(origin.x, origin.y, origin.z);
     this.aimRay.direction.set(dir.x, dir.y, dir.z);
     const hit = this.aimRay.intersectSphere(this.weakPointSphere, this.hitPoint);

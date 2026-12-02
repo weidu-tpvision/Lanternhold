@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
 import { PROWLER, SIMULATION, VAULT_GUARDIAN } from '../../src/config/balance';
 import { Prowler, VaultGuardian, type EnemyStepContext } from '../../src/entities/Enemy';
 import { DoorGate } from '../../src/entities/Interactables';
+import { Player } from '../../src/entities/Player';
+import { DEFAULT_SETTINGS } from '../../src/game/Settings';
 import { makeBoxFromCenter } from '../../src/physics/collision';
 import { NavGrid } from '../../src/physics/navgrid';
 
@@ -148,5 +151,84 @@ describe('VaultGuardian', () => {
     const visualRoot = guardian.group.children[0];
     expect(visualRoot.scale.x).toBeCloseTo(VAULT_GUARDIAN.scale, 3);
     expect(visualRoot.scale.y).toBeCloseTo(VAULT_GUARDIAN.scale, 3);
+  });
+
+  it('computes weak-point hits from simulation state even when group transform is stale', () => {
+    const wall = makeBoxFromCenter(0, -13.0, 4, 1);
+    const guardian = new VaultGuardian('vg', 0, -19.2, arena);
+    const ctx = createContext({ playerX: 0, playerZ: -14.5, colliders: [wall] });
+
+    guardian.step(ctx);
+    ctx.playerX = 4.5;
+    for (let i = 0; i < 120; i++) guardian.step(ctx);
+
+    // Simulate a stale/interpolated visual group position far from simulation (x, z)
+    guardian.group.position.set(99, 0, 99);
+    guardian.group.updateMatrixWorld(true);
+
+    const backHit = guardian.getWeakPointHit(
+      { x: guardian.x, y: 1.9, z: guardian.z - 3 },
+      { x: 0, y: 0, z: 1 },
+      20,
+    );
+    expect(backHit).not.toBeNull();
+  });
+});
+
+describe('Simulation polish', () => {
+  it('keeps sibling enemies separated when chasing the same target', () => {
+    const zone = { minX: -8, maxX: 8, minZ: -25, maxZ: -13 };
+    const a = new Prowler('p1', -0.4, -22, { zone });
+    const b = new Prowler('p2', 0.4, -22, { zone });
+    const ctx = createContext({ playerX: 0, playerZ: -15, otherEnemies: [a, b] });
+
+    for (let i = 0; i < 90; i++) {
+      a.step(ctx);
+      b.step(ctx);
+    }
+
+    const separation = Math.hypot(a.x - b.x, a.z - b.z);
+    expect(separation).toBeGreaterThanOrEqual(a.radius + b.radius - 0.02);
+  });
+
+  it('clears the hit-flash emissive immediately when an enemy is defeated', () => {
+    const prowler = new Prowler('p1', 0, -19);
+    prowler.applyDamage(10, 0, -15);
+    prowler.step(createContext());
+    prowler.applyDamage(PROWLER.maxHealth, 0, -15);
+
+    const visualRoot = prowler.group.children[0];
+    const torsoMesh = visualRoot.children.find(
+      (child): child is THREE.Mesh =>
+        child instanceof THREE.Mesh &&
+        child.material instanceof THREE.MeshStandardMaterial &&
+        child.material.color.getHex() === 0x503a6e,
+    );
+    expect(torsoMesh).toBeDefined();
+    expect((torsoMesh!.material as THREE.MeshStandardMaterial).emissiveIntensity).toBe(0);
+  });
+
+  it('keeps camera shake deterministic across repeated render interpolations within one tick', () => {
+    const player = new Player(16 / 9, 75, 0, 0, 0);
+    const settings = { ...DEFAULT_SETTINGS, cameraShake: true };
+    const idleInput = {
+      forward: false,
+      backward: false,
+      left: false,
+      right: false,
+      sprint: false,
+      firing: false,
+    };
+
+    player.takeDamage(20);
+    player.step(SIMULATION.fixedStepSeconds, idleInput, [], settings);
+
+    player.applyRenderInterpolation(0.5, false, true);
+    const firstX = player.camera.position.x;
+    const firstY = player.camera.position.y;
+
+    player.applyRenderInterpolation(0.5, false, true);
+    expect(player.camera.position.x).toBe(firstX);
+    expect(player.camera.position.y).toBe(firstY);
   });
 });

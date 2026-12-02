@@ -91,6 +91,10 @@ export class Player {
   private wallTuckOffset = 0;
   private shakeTimer = 0;
   private shakeStrength = 0;
+  private prevShakeX = 0;
+  private prevShakeY = 0;
+  private shakeX = 0;
+  private shakeY = 0;
   private pulseTimer = 0;
 
   constructor(aspect: number, fov: number, spawnX = 0, spawnZ = 5, spawnYaw = 0) {
@@ -291,6 +295,10 @@ export class Player {
     this.muzzleLight.intensity = 0;
     this.wallTuckOffset = 0;
     this.shakeTimer = 0;
+    this.prevShakeX = 0;
+    this.prevShakeY = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
     this.syncCameraTransform(false, false, 1);
     this.updateCrystalVisual(0);
   }
@@ -385,8 +393,21 @@ export class Player {
       this.muzzleFlashMesh.visible = false;
     }
 
+    this.prevShakeX = this.shakeX;
+    this.prevShakeY = this.shakeY;
     if (this.shakeTimer > 0) {
       this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      if (this.shakeTimer > 0) {
+        const mag = (this.shakeTimer / 0.22) * this.shakeStrength;
+        this.shakeX = (Math.random() * 2 - 1) * mag;
+        this.shakeY = (Math.random() * 2 - 1) * mag;
+      } else {
+        this.shakeX = 0;
+        this.shakeY = 0;
+      }
+    } else {
+      this.shakeX = 0;
+      this.shakeY = 0;
     }
 
     const moveZ = (input.forward ? 1 : 0) - (input.backward ? 1 : 0);
@@ -507,13 +528,8 @@ export class Player {
     const renderBob = this.prevBobTimer + (this.bobTimer - this.prevBobTimer) * t;
 
     const bobOffset = motionEffects ? Math.sin(renderBob) * 0.045 : 0;
-    let shakeX = 0;
-    let shakeY = 0;
-    if (cameraShake && this.shakeTimer > 0) {
-      const mag = (this.shakeTimer / 0.22) * this.shakeStrength;
-      shakeX = (Math.random() * 2 - 1) * mag;
-      shakeY = (Math.random() * 2 - 1) * mag;
-    }
+    const shakeX = cameraShake ? this.prevShakeX + (this.shakeX - this.prevShakeX) * t : 0;
+    const shakeY = cameraShake ? this.prevShakeY + (this.shakeY - this.prevShakeY) * t : 0;
 
     this.camera.position.set(renderX + shakeX, PLAYER.eyeHeight + bobOffset + shakeY, renderZ);
     this.camera.rotation.y = this.yaw;

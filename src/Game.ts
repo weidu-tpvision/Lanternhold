@@ -1058,6 +1058,7 @@ export class Game {
         playerAlive: this.player.isAlive,
         colliders: this.level.colliders,
         navGrid: this.level.navGrid,
+        otherEnemies: solidEnemies,
         onMeleeHitPlayer: (dmg) => {
           pendingDamage += dmg;
         },
