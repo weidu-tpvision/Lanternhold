@@ -2,6 +2,8 @@
 
 *Last updated: 2026-12-02*
 
+Lanternhold is a hands-on project for learning game development from design through implementation and playtesting. The playable game gives us a way to test design decisions and document what each experiment teaches.
+
 ## Current Baseline (Completed)
 
 All items from the code-review polish pass and structural cleanup are complete and committed on `main`:
@@ -24,6 +26,26 @@ All items from the code-review polish pass and structural cleanup are complete a
    git push origin main
    ```
 2. *(Optional quick cleanup)* Resolve the remaining non-blocking Biome warnings in `src/` (e.g., `Math.SQRT2` in `src/physics/navgrid.ts`, replacing `!` non-null assertions in `src/level/ProceduralTextures.ts` and `src/pathtracer.ts` with explicit guards) if you want zero warnings in `npm run check`.
+
+---
+
+## Open playtest note — Mouse-look comfort on a large display
+
+Repeated runs felt good overall. Mouse turns on the large screen caused mild dizziness, while keyboard movement felt fine. The production-build browser smoke test verified Pointer Lock, relative mouse events, Escape, Resume, and pause on capture loss. The comfort issue still needs a comparison on the affected display.
+
+### What Lanternhold does today
+
+- Keyboard input moves the player through the level with speed and collision limits. Mouse input rotates the camera for aiming. Immediate response helps aiming, while sensitivity controls how far the camera turns for a given mouse movement. Higher sensitivity can shorten a wide turn and make precise corrections harder.
+- Dynamic FOV is based on the window's aspect ratio. Above 16:9 it lowers the vertical FOV to keep the horizontal view roughly as wide as at 16:9, limiting extra peripheral stretching. A larger 16:9 screen uses the same in-game FOV as a smaller 16:9 screen. Screen size and viewing distance affect how much of the player's vision the image fills. The game applies the FOV adjustment at startup, on resize, and when the FOV setting changes. It applies mouse sensitivity separately. [Player camera](../src/entities/Player.ts)
+- The default vertical FOV is **78°** and mouse sensitivity is **1.0×**. Camera shake and motion effects are off by default. The mouse-look filter already rejects large pointer spikes and smooths ordinary deltas. [Defaults](../src/config/balance.ts) · [Settings](../src/game/Settings.ts) · [Mouse-look filter](../src/game/MouseLookFilter.ts)
+
+### Compare one change at a time
+
+1. On the affected screen, repeat the same quick turns in the Hub at **78°** and **72°**, keeping mouse sensitivity fixed.
+2. At a fixed FOV, compare the usual sensitivity with **0.75×**. Check both how the turn feels and how easily the crosshair lands on a target.
+3. If turns still feel uncomfortable, try a smaller window at the same aspect ratio and note whether frame pacing also changes. Discomfort during a smooth turn points toward testing view and sensitivity settings. Visible jumps during steady mouse movement point toward checking frame intervals and mouse deltas.
+
+Fortnite provides FOV sliders and a motion-blur toggle. GTA V offers first- and third-person views and a first-person auto-level toggle. The Xbox guidelines also cover adjustable horizontal and vertical look sensitivity and options for head bob, weapon sway, and camera shake. [Fortnite FOV](https://www.epicgames.com/help/c-34254770/c-37371353/a17762816) · [Fortnite motion blur](https://www.epicgames.com/help/c-34254770/c-33726977/a16825931) · [GTA V camera views](https://support.rockstargames.com/articles/4SLMPiZCrVUVcuL71dBD29/changing-camera-perspective-to-1st-person-in-gtav) · [GTA V auto-level](https://support.rockstargames.com/articles/VwB3r6tbVAvoZQfSWGG0I/gtav-title-update-1-19-ps3-xbox-360-1-05-ps4-xbox-one) · [Xbox motion accessibility guidelines](https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/117)
 
 ---
 
