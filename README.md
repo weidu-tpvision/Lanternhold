@@ -84,6 +84,12 @@ The benchmark uses a local Chrome or Edge installation and writes screenshots an
 
 Both backends can render the same scene with nearly identical results when they use equivalent algorithms and settings. The scene supplies geometry, materials, lights, and a camera. Each renderer turns those inputs into pixels, so differences in shader code, shadow filtering, bloom, antialiasing, or tone mapping can change the final image. For example, two shadow filters can draw noticeably different edges from the same light and geometry.
 
+| WebGL 2 | WebGPU |
+| :---: | :---: |
+| ![WebGL 2 Hub combat frame with a long enemy shadow across the floor](./assets/hub-webgl2-comparison.jpg) | ![WebGPU Hub combat frame with a soft shadow around the enemy's feet](./assets/hub-webgpu-comparison.jpg) |
+
+Hub benchmark captures from Chrome on Windows with an Intel Arc 140T at 1080p and 4× MSAA. The lighting and weapon look similar. In these captures, the WebGL 2 enemy shadow stretches into the foreground, while the WebGPU shadow stays near the enemy's feet.
+
 Open the game with `?backend=webgpu` to try hardware WebGPU with automatic WebGL 2 fallback. The renderer badge shows the active backend. WebGPU uses 4× MSAA when requested at 2 or more samples, and uses contact AO when a GTAO preset is selected unless `fakeAO=0` is set. Run `npm run benchmark:m1 -- --trials=1 webgpu webgpu-baseline` to check both WebGPU modes. Set `BROWSER_PATH` to Chrome's executable to select Chrome explicitly. The WebGPU benchmarks require the requested backend and check the captured combat frames.
 
 At 1080p on an Intel Arc 140T, skipping the multisampled depth resolve saved **2.0 ms (16%)** of median GPU time in the Hub and **2.4 ms (21%)** in the Vault while retaining 4× world MSAA; deferring sealed-Vault shadow refreshes while outside the Vault cut Hub draw calls by **27%** (`718 → 523`) and brought Hub GPU time down to **10.4 ms median / 11.5 ms p95**. The 95th-percentile browser frame interval stayed near 17 ms. [Rendering benchmark details](./docs/RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#211-里程碑-1-后续复测)
