@@ -34,6 +34,7 @@ export class DoorGate {
     z: number;
     width: number;
     depth: number;
+    colliderSpan?: number;
     height?: number;
     color?: number;
     accentColor?: number;
@@ -41,11 +42,14 @@ export class DoorGate {
   }) {
     this.id = params.id;
     this.height = params.height ?? 3.9;
+    const isEastWest = params.width > params.depth;
+    const colliderWidth = isEastWest ? (params.colliderSpan ?? params.width) : params.width;
+    const colliderDepth = isEastWest ? params.depth : (params.colliderSpan ?? params.depth);
     this.collider = makeBoxFromCenter(
       params.x,
       params.z,
-      params.width,
-      params.depth,
+      colliderWidth,
+      colliderDepth,
       params.id,
       this.height,
     );
@@ -73,7 +77,6 @@ export class DoorGate {
     this.group.add(this.panel);
 
     // Architectural stone doorframe + glowing accent outline (stays in place when gate opens)
-    const isEastWest = params.width > params.depth;
     const span = isEastWest ? params.width : params.depth;
     const thick = (isEastWest ? params.depth : params.width) + 0.34;
     const frameMat = new THREE.MeshStandardMaterial({

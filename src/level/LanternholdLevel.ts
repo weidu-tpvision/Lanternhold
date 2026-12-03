@@ -593,7 +593,8 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
       x: -14.5,
       z: 0,
       width: 0.6,
-      depth: 5.0,
+      depth: 4.5,
+      colliderSpan: 5.0,
       color: 0x3b5246,
       accentColor: 0x74e39a,
     }),
@@ -868,10 +869,10 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
         }),
         // Outdoor victory courtyard angled sky beam outside the Exit Gate
         createVolumetricLightShaft({
-          from: [-17.8, WALL_H + 0.4, 0],
-          to: [-14.9, 0.04, 0],
+          from: [-18.6, WALL_H + 0.4, 0],
+          to: [-16.9, 0.04, 0],
           fromRadius: 0.85,
-          toRadius: 2.25,
+          toRadius: 1.95,
           color: 0xbde8ff,
           opacity: 0.38,
           edgePower: 1.75,

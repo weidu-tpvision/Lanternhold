@@ -58,6 +58,33 @@ describe('Door shadow invalidation', () => {
     expect(door.step(0.5)).toBe(true);
     expect(door.isClosed).toBe(true);
   });
+
+  it('supports an inset visual frame while keeping a full-width corridor collider', () => {
+    const door = new DoorGate({
+      id: 'door-exit',
+      x: -14.5,
+      z: 0,
+      width: 0.6,
+      depth: 4.5,
+      colliderSpan: 5.0,
+      accentColor: 0x74e39a,
+    });
+    expect(door.collider.minZ).toBeCloseTo(-2.5);
+    expect(door.collider.maxZ).toBeCloseTo(2.5);
+
+    const glowMeshes = door.group.children.filter(
+      (child): child is THREE.Mesh =>
+        child instanceof THREE.Mesh &&
+        child.material instanceof THREE.MeshStandardMaterial &&
+        child.material.emissive.getHex() === 0x74e39a,
+    );
+    expect(glowMeshes.length).toBe(3);
+    const sideTrims = glowMeshes.filter((mesh) => Math.abs(mesh.position.z) > 0.5);
+    expect(sideTrims.length).toBe(2);
+    for (const trim of sideTrims) {
+      expect(Math.abs(trim.position.z)).toBeLessThan(2.35);
+    }
+  });
 });
 
 describe('Prowler melee', () => {
