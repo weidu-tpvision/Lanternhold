@@ -78,6 +78,12 @@ npm run capture:pathtracer -- 48 # Capture fixed-camera raster and path-traced v
 
 The benchmark uses a local Chrome or Edge installation and writes screenshots and repeated frame-time results to `benchmark-results/milestone1-followup/`. To compare two profiles, run `npm run benchmark:m1 -- --trials=2 msaa msaa2` after building.
 
+### WebGL 2 and WebGPU
+
+**WebGL 2** brings the OpenGL ES 3.0 rendering model to the browser. It works well for conventional 3D rendering and has mature browser and engine support. **WebGPU** follows the style of modern APIs such as Vulkan, Metal, and Direct3D 12, with explicit pipelines, render passes, and command submission. It also supports compute shaders for tasks such as particle simulation and image processing. [Khronos WebGL overview](https://www.khronos.org/webgl/) · [Chrome's WebGL-to-WebGPU guide](https://developer.chrome.com/docs/web-platform/webgpu/from-webgl-to-webgpu)
+
+Both backends can render the same scene with nearly identical results when they use equivalent algorithms and settings. The scene supplies geometry, materials, lights, and a camera. Each renderer turns those inputs into pixels, so differences in shader code, shadow filtering, bloom, antialiasing, or tone mapping can change the final image. For example, two shadow filters can draw noticeably different edges from the same light and geometry.
+
 Open the game with `?backend=webgpu` to try hardware WebGPU with automatic WebGL 2 fallback. The renderer badge shows the active backend. WebGPU uses 4× MSAA when requested at 2 or more samples, and uses contact AO when a GTAO preset is selected unless `fakeAO=0` is set. Run `npm run benchmark:m1 -- --trials=1 webgpu webgpu-baseline` to check both WebGPU modes. Set `BROWSER_PATH` to Chrome's executable to select Chrome explicitly. The WebGPU benchmarks require the requested backend and check the captured combat frames.
 
 At 1080p on an Intel Arc 140T, skipping the multisampled depth resolve saved **2.0 ms (16%)** of median GPU time in the Hub and **2.4 ms (21%)** in the Vault while retaining 4× world MSAA; deferring sealed-Vault shadow refreshes while outside the Vault cut Hub draw calls by **27%** (`718 → 523`) and brought Hub GPU time down to **10.4 ms median / 11.5 ms p95**. The 95th-percentile browser frame interval stayed near 17 ms. [Rendering benchmark details](./docs/RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#211-里程碑-1-后续复测)
