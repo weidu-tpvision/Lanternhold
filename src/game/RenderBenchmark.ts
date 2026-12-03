@@ -1,6 +1,9 @@
 export type RenderPreset = 'baseline' | 'msaa' | 'gtao' | 'msaa-gtao';
+export type RequestedRenderBackend = 'webgl' | 'webgpu' | 'webgpu-force' | 'auto';
+export type ActiveRenderBackend = 'webgl' | 'webgpu';
 
 export interface RenderProfile {
+  backend: RequestedRenderBackend;
   preset: RenderPreset;
   msaaSamples: number;
   gtao: boolean;
@@ -38,12 +41,25 @@ function parseBoolParam(raw: string | null): boolean | null {
   return null;
 }
 
+function parseBackendParam(raw: string | null): RequestedRenderBackend {
+  if (raw === null) return 'webgl';
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'force-webgpu' || normalized === 'webgpu-force') {
+    return 'webgpu-force';
+  }
+  if (normalized === 'webgpu' || normalized === 'auto' || normalized === 'webgl') {
+    return normalized;
+  }
+  return 'webgl';
+}
+
 /**
  * Parses URL query parameters for rendering presets and Milestone 1 A/B experiments.
- * Defaults to world MSAA (4x) with fake contact-shadow decals enabled.
+ * Defaults to WebGL 2 with 4x world MSAA and fake contact-shadow decals enabled.
  */
 export function parseRenderProfile(search: string): RenderProfile {
   const params = new URLSearchParams(search);
+  const backend = parseBackendParam(params.get('backend'));
   const rawPreset = (params.get('render') ?? 'msaa').trim().toLowerCase();
 
   let preset: RenderPreset = 'msaa';
@@ -100,6 +116,7 @@ export function parseRenderProfile(search: string): RenderProfile {
   }
 
   return {
+    backend,
     preset,
     msaaSamples,
     gtao,

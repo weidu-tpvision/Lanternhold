@@ -10,6 +10,7 @@ import type { SealId } from '../game/RunState';
 import { type BoxCollider2D, makeBoxFromCenter } from '../physics/collision';
 import { NavGrid } from '../physics/navgrid';
 import { createVolumetricLightShaft, type VolumetricShaftHandle } from '../vfx/VolumetricLight';
+import type { LevelEffectsFactory } from '../vfx/WebGPULevelEffects';
 import {
   CISTERN_BASIN,
   LEVEL_COLORS,
@@ -149,6 +150,8 @@ export interface LanternholdLevelOptions {
   volumetricLights?: boolean;
   /** Whether to enable real-time planar reflections on the Cistern water basin (default true). */
   waterReflections?: boolean;
+  /** Optional backend-specific factories (used by WebGPU for TSL shafts & reflector). */
+  levelEffects?: LevelEffectsFactory;
 }
 
 export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): LanternholdLevelData {
@@ -728,14 +731,16 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
   cisternWater.receiveShadow = true;
   group.add(cisternWater);
 
-  let cisternReflector: Reflector | null = null;
+  let cisternReflector: THREE.Mesh | null = null;
   if (enableWaterReflections) {
-    cisternReflector = new Reflector(new THREE.PlaneGeometry(waterWidth, waterDepth), {
-      clipBias: 0.003,
-      textureWidth: 512,
-      textureHeight: 512,
-      color: 0x7cb8cc,
-    });
+    cisternReflector = options.levelEffects
+      ? options.levelEffects.createCisternReflector(waterWidth, waterDepth, 0x7cb8cc)
+      : new Reflector(new THREE.PlaneGeometry(waterWidth, waterDepth), {
+          clipBias: 0.003,
+          textureWidth: 512,
+          textureHeight: 512,
+          color: 0x7cb8cc,
+        });
     cisternReflector.rotation.x = -Math.PI / 2;
     cisternReflector.position.set(basin.x, basin.height + 0.004, basin.z);
     cisternReflector.visible = false;
@@ -795,10 +800,12 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
   }
   group.add(forgeSparks);
 
-  const volumetricShafts: VolumetricShaftHandle[] = enableVolumetricLights
+  const makeVolumetricShaft =
+    options.levelEffects?.createVolumetricLightShaft ?? createVolumetricLightShaft;
+  const volumetricShafts: VolumetricShaftHandle<THREE.Material>[] = enableVolumetricLights
     ? [
         // Central Hub hanging lantern: warm golden Tyndall cone
-        createVolumetricLightShaft({
+        makeVolumetricShaft({
           from: [0, WALL_H - 1.32, 0],
           to: [0, 0.02, 0],
           fromRadius: 0.38,
@@ -812,7 +819,7 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
           driftDirection: -1,
         }),
         // Vault sanctum overhead violet light shaft
-        createVolumetricLightShaft({
+        makeVolumetricShaft({
           from: [0, WALL_H - 0.08, -19.5],
           to: [0, 0.04, -19.5],
           fromRadius: 0.65,
@@ -826,7 +833,7 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
           driftDirection: -1,
         }),
         // Vault Mara cell skylight beam
-        createVolumetricLightShaft({
+        makeVolumetricShaft({
           from: [0, WALL_H - 0.08, -24.2],
           to: [0, 0.18, -24.2],
           fromRadius: 0.55,
@@ -840,7 +847,7 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
           driftDirection: -1,
         }),
         // Forge hearth rising warm firelight glow
-        createVolumetricLightShaft({
+        makeVolumetricShaft({
           from: [12.0, 1.45, 20.0],
           to: [11.6, WALL_H - 0.1, 20.0],
           fromRadius: 0.52,
@@ -854,7 +861,7 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
           driftDirection: 1,
         }),
         // Cistern cool cyan shaft over the water basin
-        createVolumetricLightShaft({
+        makeVolumetricShaft({
           from: [-10.0, WALL_H - 0.08, 20.25],
           to: [-10.0, basin.height + 0.02, 20.25],
           fromRadius: 0.55,
@@ -868,7 +875,7 @@ export function buildLanternholdLevel(options: LanternholdLevelOptions = {}): La
           driftDirection: -1,
         }),
         // Outdoor victory courtyard angled sky beam outside the Exit Gate
-        createVolumetricLightShaft({
+        makeVolumetricShaft({
           from: [-18.6, WALL_H + 0.4, 0],
           to: [-16.9, 0.04, 0],
           fromRadius: 0.85,

@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createVolumetricLightShaft } from '../../src/vfx/VolumetricLight';
+import {
+  createWebGPUCisternReflector,
+  createWebGPUVolumetricLightShaft,
+} from '../../src/vfx/WebGPULevelEffects';
 
 describe('createVolumetricLightShaft', () => {
   it('positions and configures a non-shadowing additive cone from source to target', () => {
@@ -52,5 +56,31 @@ describe('createVolumetricLightShaft', () => {
 
     upward.mesh.geometry.dispose();
     upward.material.dispose();
+  });
+
+  it('builds a TSL volumetric shaft and Cistern reflector for WebGPU without errors', () => {
+    const shaft = createWebGPUVolumetricLightShaft({
+      from: [0, 3.2, 0],
+      to: [0, 0.2, 0],
+      fromRadius: 0.45,
+      toRadius: 2.6,
+      color: 0xffcf78,
+      opacity: 0.2,
+    });
+
+    expect(shaft.mesh.position.y).toBeCloseTo(1.7);
+    expect(shaft.material.transparent).toBe(true);
+    expect(shaft.material.depthWrite).toBe(false);
+    expect(shaft.material.blending).toBe(THREE.AdditiveBlending);
+    expect(() => shaft.setTime(2.5)).not.toThrow();
+    expect(() => shaft.setIntensityScale(0.75)).not.toThrow();
+
+    shaft.mesh.geometry.dispose();
+    shaft.material.dispose();
+
+    const reflectorMesh = createWebGPUCisternReflector(4, 3, 0x7cb8cc);
+    expect(reflectorMesh.children.length).toBe(1);
+    reflectorMesh.geometry.dispose();
+    (reflectorMesh.material as THREE.Material).dispose();
   });
 });

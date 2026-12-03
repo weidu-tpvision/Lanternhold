@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { FrameTimeRecorder, parseRenderProfile } from '../../src/game/RenderBenchmark';
+import { probeWebGPUAvailability } from '../../src/vfx/RenderPipeline';
 
 describe('parseRenderProfile', () => {
-  it('defaults to 4x world MSAA with fakeAO enabled and no GTAO', () => {
+  it('defaults to WebGL with 4x world MSAA, fakeAO enabled, and no GTAO', () => {
     expect(parseRenderProfile('')).toEqual({
+      backend: 'webgl',
       preset: 'msaa',
       msaaSamples: 4,
       gtao: false,
@@ -21,6 +23,7 @@ describe('parseRenderProfile', () => {
 
   it('parses explicit baseline preset with MSAA disabled', () => {
     expect(parseRenderProfile('?render=baseline&dpr=1')).toEqual({
+      backend: 'webgl',
       preset: 'baseline',
       msaaSamples: 0,
       gtao: false,
@@ -38,6 +41,7 @@ describe('parseRenderProfile', () => {
 
   it('parses gtao preset and automatically disables fakeAO decals', () => {
     expect(parseRenderProfile('?render=gtao')).toEqual({
+      backend: 'webgl',
       preset: 'gtao',
       msaaSamples: 0,
       gtao: true,
@@ -55,6 +59,7 @@ describe('parseRenderProfile', () => {
 
   it('supports explicit parameter overrides', () => {
     expect(parseRenderProfile('?render=gtao&fakeAO=1&msaa=2&dpr=1.5')).toEqual({
+      backend: 'webgl',
       preset: 'gtao',
       msaaSamples: 2,
       gtao: true,
@@ -68,6 +73,16 @@ describe('parseRenderProfile', () => {
       colorGrade: true,
       indirectLight: true,
     });
+  });
+
+  it('parses backend selection (webgl, webgpu, webgpu-force, auto) and falls back to webgl for unknown values', () => {
+    expect(parseRenderProfile('?backend=webgl').backend).toBe('webgl');
+    expect(parseRenderProfile('?backend=webgpu').backend).toBe('webgpu');
+    expect(parseRenderProfile('?backend=WEBGPU').backend).toBe('webgpu');
+    expect(parseRenderProfile('?backend=webgpu-force').backend).toBe('webgpu-force');
+    expect(parseRenderProfile('?backend=force-webgpu').backend).toBe('webgpu-force');
+    expect(parseRenderProfile('?backend=auto').backend).toBe('auto');
+    expect(parseRenderProfile('?backend=vulkan').backend).toBe('webgl');
   });
 
   it('can isolate bloom, MSAA depth resolve, floor contact shadows, volumetric lights, water reflections, color grading, and GI', () => {
@@ -120,5 +135,65 @@ describe('FrameTimeRecorder', () => {
 
     recorder.reset();
     expect(recorder.getStats().sampleCount).toBe(0);
+  });
+});
+
+describe('probeWebGPUAvailability', () => {
+  it('reports WebGPU unavailable cleanly in Node environments without navigator.gpu', async () => {
+    const result = await probeWebGPUAvailability();
+    expect(result.available).toBe(false);
+    expect(result.reason).toBeTruthy();
+  });
+
+  it('rejects software fallback adapters (e.g. SwiftShader) so WebGL 2 is used instead', async () => {
+    const prevNavigator = globalThis.navigator;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        gpu: {
+          requestAdapter: async () => ({
+            info: { vendor: 'google', architecture: 'swiftshader', isFallbackAdapter: true },
+          }),
+        },
+      },
+    });
+    try {
+      const result = await probeWebGPUAvailability();
+      expect(result.available).toBe(false);
+      expect(result.isSoftware).toBe(true);
+      expect(result.reason).toContain('software fallback adapter');
+
+      const forced = await probeWebGPUAvailability({ allowSoftware: true });
+      expect(forced.available).toBe(true);
+      expect(forced.isSoftware).toBe(true);
+      expect(forced.adapterLabel).toBe('google / swiftshader');
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
+    }
+  });
+
+  it('accepts hardware WebGPU adapters', async () => {
+    const prevNavigator = globalThis.navigator;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        gpu: {
+          requestAdapter: async () => ({
+            info: { vendor: 'nvidia', architecture: 'ampere', isFallbackAdapter: false },
+          }),
+        },
+      },
+    });
+    try {
+      const result = await probeWebGPUAvailability();
+      expect(result).toEqual({
+        available: true,
+        isSoftware: false,
+        adapterLabel: 'nvidia / ampere',
+        reason: null,
+      });
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
+    }
   });
 });

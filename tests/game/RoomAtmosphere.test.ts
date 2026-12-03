@@ -2,7 +2,11 @@ import type * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { RoomIndirectLight } from '../../src/level/RoomIndirectLight';
 import { getRoomZoneAt } from '../../src/level/RoomZones';
-import { COLOR_GRADE_SHADER, RoomColorGradePass } from '../../src/vfx/ColorGradePass';
+import {
+  COLOR_GRADE_SHADER,
+  RoomColorGradePass,
+  RoomColorGradeState,
+} from '../../src/vfx/ColorGradePass';
 
 describe('RoomZones, RoomIndirectLight, and RoomColorGradePass', () => {
   it('classifies all five Lanternhold lighting zones accurately', () => {
@@ -71,5 +75,16 @@ describe('RoomZones, RoomIndirectLight, and RoomColorGradePass', () => {
     expect(highlight.toArray()).toEqual([1, 232 / 255, 198 / 255]);
 
     pass.dispose();
+  });
+
+  it('keeps RoomColorGradeState in sync across zones for both WebGL and WebGPU pipelines', () => {
+    const state = new RoomColorGradeState();
+    expect(state.zone).toBe('hub');
+    state.update(0, -19.5, 0, true);
+    expect(state.zone).toBe('vault');
+    expect(state.vignette).toBeCloseTo(0.16);
+    state.update(-18, 0, 0.1, false);
+    expect(state.zone).toBe('courtyard');
+    expect(state.vignette).toBeLessThan(0.16);
   });
 });

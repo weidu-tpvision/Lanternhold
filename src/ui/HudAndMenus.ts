@@ -1,7 +1,14 @@
 import { PLAYER, SETTINGS_LIMITS } from '../config/balance';
+import type { ActiveRenderBackend } from '../game/RenderBenchmark';
 import { formatClearTime, type VictoryRecap } from '../game/RunRecap';
 import type { UserSettings } from '../game/Settings';
 import { Minimap, type MinimapData } from './Minimap';
+
+export interface RendererBadgeInfo {
+  active: ActiveRenderBackend;
+  adapterLabel: string | null;
+  fallbackReason: string | null;
+}
 
 export type ScreenMode = 'title' | 'playing' | 'paused' | 'lost' | 'epilogue' | 'won';
 
@@ -79,12 +86,35 @@ export class HudAndMenus {
   private lastInteractPrompt: string | null | undefined = undefined;
   private lastInteractLocked: boolean | null = null;
 
-  constructor(root: HTMLElement, initialSettings: UserSettings, callbacks: UiCallbacks) {
+  constructor(
+    root: HTMLElement,
+    initialSettings: UserSettings,
+    callbacks: UiCallbacks,
+    rendererInfo?: RendererBadgeInfo,
+  ) {
     this.root = root;
     this.settings = { ...initialSettings };
     this.callbacks = callbacks;
 
     this.root.innerHTML = '';
+
+    if (rendererInfo) {
+      const badge = document.createElement('div');
+      const isWebGPU = rendererInfo.active === 'webgpu';
+      badge.className = `renderer-badge ${isWebGPU ? 'renderer-badge-webgpu' : 'renderer-badge-webgl'}`;
+      const label = isWebGPU
+        ? rendererInfo.adapterLabel
+          ? `WebGPU (${rendererInfo.adapterLabel})`
+          : 'WebGPU'
+        : rendererInfo.fallbackReason
+          ? 'WebGL 2 (fallback)'
+          : 'WebGL 2';
+      badge.innerHTML = `<span class="renderer-badge-dot"></span><span>${label}</span>`;
+      if (rendererInfo.fallbackReason) {
+        badge.title = rendererInfo.fallbackReason;
+      }
+      this.root.appendChild(badge);
+    }
 
     this.pointerLockNotice = document.createElement('div');
     this.pointerLockNotice.className = 'pointer-lock-notice hidden';

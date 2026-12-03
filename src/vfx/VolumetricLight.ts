@@ -25,9 +25,9 @@ export interface VolumetricShaftSpec {
   driftDirection?: number;
 }
 
-export interface VolumetricShaftHandle {
-  mesh: THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>;
-  material: THREE.ShaderMaterial;
+export interface VolumetricShaftHandle<TMaterial extends THREE.Material = THREE.ShaderMaterial> {
+  mesh: THREE.Mesh<THREE.CylinderGeometry, TMaterial>;
+  material: TMaterial;
   setTime: (timeSeconds: number) => void;
   setIntensityScale: (scale: number) => void;
 }

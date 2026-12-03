@@ -29,9 +29,10 @@ import { raycastWorld, rayVsCylinderY } from './physics/raycast';
 import { HudAndMenus, type ScreenMode } from './ui/HudAndMenus';
 import { EffectsManager, MedkitPickup, type OrbProjectile } from './vfx/Effects';
 import {
+  createRenderPipeline,
   type LanternholdBenchHandle,
   type LanternholdBenchReport,
-  RenderPipeline,
+  type RenderPipeline,
 } from './vfx/RenderPipeline';
 
 export type { LanternholdBenchHandle, LanternholdBenchReport };
@@ -72,13 +73,42 @@ export class Game {
   private rafId = 0;
   private victoryShotRemaining = 0;
 
-  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
-    this.settings = loadSettings();
-    this.renderProfile = parseRenderProfile(window.location.search);
+  public static async create(canvas: HTMLCanvasElement, uiRoot: HTMLElement): Promise<Game> {
+    const settings = loadSettings();
+    const renderProfile = parseRenderProfile(window.location.search);
 
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x212638);
-    this.scene.fog = new THREE.FogExp2(0x212638, 0.014);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x212638);
+    scene.fog = new THREE.FogExp2(0x212638, 0.014);
+
+    const player = new Player(window.innerWidth / window.innerHeight, settings.fov);
+    scene.add(player.camera);
+
+    const enableBenchmark = new URLSearchParams(window.location.search).get('bench') === '1';
+    const renderPipeline = await createRenderPipeline(
+      canvas,
+      scene,
+      player.camera,
+      renderProfile,
+      enableBenchmark,
+    );
+
+    return new Game(uiRoot, settings, renderProfile, scene, player, renderPipeline);
+  }
+
+  private constructor(
+    uiRoot: HTMLElement,
+    settings: UserSettings,
+    renderProfile: RenderProfile,
+    scene: THREE.Scene,
+    player: Player,
+    renderPipeline: RenderPipeline,
+  ) {
+    this.settings = settings;
+    this.renderProfile = renderProfile;
+    this.scene = scene;
+    this.player = player;
+    this.renderPipeline = renderPipeline;
 
     this.sound = new SoundEngine();
     this.sound.setVolume(this.settings.volume);
@@ -106,17 +136,6 @@ export class Game {
       onGuardianCharge: (event, x, z) => this.handleGuardianCharge(event, x, z),
     };
 
-    this.player = new Player(window.innerWidth / window.innerHeight, this.settings.fov);
-    this.scene.add(this.player.camera);
-
-    const enableBenchmark = new URLSearchParams(window.location.search).get('bench') === '1';
-    this.renderPipeline = new RenderPipeline(
-      canvas,
-      this.scene,
-      this.player.camera,
-      this.renderProfile,
-      enableBenchmark,
-    );
     this.player.viewmodelScene.environment = this.renderPipeline.envTexture;
     this.player.viewmodelScene.environmentIntensity = 0.2;
 
@@ -131,16 +150,25 @@ export class Game {
       },
     );
 
-    this.ui = new HudAndMenus(uiRoot, this.settings, {
-      onPlay: () => this.input.requestStartOrResume(),
-      onRetryCheckpoint: () => this.retryFromCheckpoint(),
-      onRestart: () => this.restartRun(),
-      onViewRecap: () => this.showVictoryRecap(),
-      onSettingsChange: (next) => this.updateSettings(next),
-    });
+    this.ui = new HudAndMenus(
+      uiRoot,
+      this.settings,
+      {
+        onPlay: () => this.input.requestStartOrResume(),
+        onRetryCheckpoint: () => this.retryFromCheckpoint(),
+        onRestart: () => this.restartRun(),
+        onViewRecap: () => this.showVictoryRecap(),
+        onSettingsChange: (next) => this.updateSettings(next),
+      },
+      {
+        active: this.renderPipeline.activeBackend,
+        adapterLabel: this.renderPipeline.adapterLabel,
+        fallbackReason: this.renderPipeline.fallbackReason,
+      },
+    );
     this.ui.setMode('title');
 
-    this.input = new InputController(canvas, {
+    this.input = new InputController(this.renderPipeline.canvas, {
       isPlaying: () => this.mode === 'playing',
       onPause: () => this.pauseGame(),
       onToggleMinimap: () => this.ui.toggleMinimap(),
@@ -267,6 +295,7 @@ export class Game {
       fakeAO: this.renderProfile.fakeAO,
       volumetricLights: this.renderProfile.volumetricLights,
       waterReflections: this.renderProfile.waterReflections,
+      levelEffects: this.renderPipeline.levelEffects,
     });
     this.interactWallOccluders = this.level.colliders.filter(
       (c) => c.id !== 'mara-cell' && !c.id?.startsWith('seal-'),

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { getRoomZoneAt, type RoomZoneId } from '../level/RoomZones';
 
-interface RoomGradeConfig {
+export interface RoomGradeConfig {
   shadowTint: number;
   highlightTint: number;
   contrast: number;
@@ -10,7 +10,7 @@ interface RoomGradeConfig {
   vignette: number;
 }
 
-const ROOM_GRADE_CONFIGS: Record<RoomZoneId, RoomGradeConfig> = {
+export const ROOM_GRADE_CONFIGS: Record<RoomZoneId, RoomGradeConfig> = {
   hub: {
     shadowTint: 0xdfe7ff,
     highlightTint: 0xfff5e2,
@@ -49,8 +49,46 @@ const ROOM_GRADE_CONFIGS: Record<RoomZoneId, RoomGradeConfig> = {
 };
 
 // Keep the encoded RGB components for the display-referred shader uniforms.
-function setDisplayTint(color: THREE.Color, hex: number): THREE.Color {
+export function setDisplayTint(color: THREE.Color, hex: number): THREE.Color {
   return color.setHex(hex, THREE.LinearSRGBColorSpace);
+}
+
+/**
+ * Backend-agnostic room color-grading state shared by the WebGL ShaderPass and WebGPU TSL node.
+ */
+export class RoomColorGradeState {
+  public readonly shadowTint = setDisplayTint(new THREE.Color(), ROOM_GRADE_CONFIGS.hub.shadowTint);
+  public readonly highlightTint = setDisplayTint(
+    new THREE.Color(),
+    ROOM_GRADE_CONFIGS.hub.highlightTint,
+  );
+  public contrast = ROOM_GRADE_CONFIGS.hub.contrast;
+  public saturation = ROOM_GRADE_CONFIGS.hub.saturation;
+  public vignette = ROOM_GRADE_CONFIGS.hub.vignette;
+
+  private readonly targetShadow = new THREE.Color();
+  private readonly targetHighlight = new THREE.Color();
+  private currentZone: RoomZoneId = 'hub';
+
+  public get zone(): RoomZoneId {
+    return this.currentZone;
+  }
+
+  public update(x: number, z: number, dt: number, snap = false): void {
+    const targetZone = getRoomZoneAt(x, z);
+    this.currentZone = targetZone;
+    const cfg = ROOM_GRADE_CONFIGS[targetZone];
+    const blend = snap ? 1 : 1 - Math.exp(-Math.max(0, dt) * 4.0);
+
+    setDisplayTint(this.targetShadow, cfg.shadowTint);
+    setDisplayTint(this.targetHighlight, cfg.highlightTint);
+
+    this.shadowTint.lerp(this.targetShadow, blend);
+    this.highlightTint.lerp(this.targetHighlight, blend);
+    this.contrast += (cfg.contrast - this.contrast) * blend;
+    this.saturation += (cfg.saturation - this.saturation) * blend;
+    this.vignette += (cfg.vignette - this.vignette) * blend;
+  }
 }
 
 export const COLOR_GRADE_SHADER = {
@@ -113,37 +151,22 @@ export const COLOR_GRADE_SHADER = {
  * split-tone palettes, contrast, saturation, and vignette as the player explores Lanternhold.
  */
 export class RoomColorGradePass extends ShaderPass {
-  private readonly targetShadow = new THREE.Color();
-  private readonly targetHighlight = new THREE.Color();
-  private currentZone: RoomZoneId = 'hub';
+  private readonly state = new RoomColorGradeState();
 
   constructor() {
     super(COLOR_GRADE_SHADER);
   }
 
   public get zone(): RoomZoneId {
-    return this.currentZone;
+    return this.state.zone;
   }
 
   public update(x: number, z: number, dt: number, snap = false): void {
-    const targetZone = getRoomZoneAt(x, z);
-    this.currentZone = targetZone;
-    const cfg = ROOM_GRADE_CONFIGS[targetZone];
-    const blend = snap ? 1 : 1 - Math.exp(-Math.max(0, dt) * 4.0);
-
-    setDisplayTint(this.targetShadow, cfg.shadowTint);
-    setDisplayTint(this.targetHighlight, cfg.highlightTint);
-
-    const shadowUniform = this.uniforms.uShadowTint.value as THREE.Color;
-    const highlightUniform = this.uniforms.uHighlightTint.value as THREE.Color;
-    shadowUniform.lerp(this.targetShadow, blend);
-    highlightUniform.lerp(this.targetHighlight, blend);
-
-    this.uniforms.uContrast.value +=
-      (cfg.contrast - (this.uniforms.uContrast.value as number)) * blend;
-    this.uniforms.uSaturation.value +=
-      (cfg.saturation - (this.uniforms.uSaturation.value as number)) * blend;
-    this.uniforms.uVignette.value +=
-      (cfg.vignette - (this.uniforms.uVignette.value as number)) * blend;
+    this.state.update(x, z, dt, snap);
+    (this.uniforms.uShadowTint.value as THREE.Color).copy(this.state.shadowTint);
+    (this.uniforms.uHighlightTint.value as THREE.Color).copy(this.state.highlightTint);
+    this.uniforms.uContrast.value = this.state.contrast;
+    this.uniforms.uSaturation.value = this.state.saturation;
+    this.uniforms.uVignette.value = this.state.vignette;
   }
 }

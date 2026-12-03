@@ -20,6 +20,8 @@ const PROFILES = new Map([
   ['floor-contact', 'render=msaa&floorContactShadows=1'],
   ['volumetric-off', 'render=msaa&volumetric=0'],
   ['m4-off', 'render=msaa&colorGrade=0&gi=0'],
+  ['webgpu', 'backend=webgpu&render=msaa'],
+  ['webgpu-baseline', 'backend=webgpu&render=baseline'],
 ]);
 const args = process.argv.slice(2);
 const trialArg = args.find((arg) => arg.startsWith('--trials='));
@@ -161,7 +163,12 @@ async function runInBrowserSession(browserPath, cdpPort, pageUrl, fn) {
   if (process.platform === 'win32') {
     launchArgs.push('--use-gl=angle', '--use-angle=d3d11');
   } else if (process.platform === 'linux') {
-    launchArgs.push('--use-gl=angle', '--use-angle=vulkan');
+    launchArgs.push(
+      '--use-gl=angle',
+      '--use-angle=vulkan',
+      '--enable-features=Vulkan',
+      '--enable-unsafe-webgpu',
+    );
   }
   launchArgs.push(pageUrl);
 
@@ -454,9 +461,12 @@ try {
           screenshot: screenshot ? path.relative(ROOT_DIR, screenshot) : null,
           report,
         });
-        const { frameTime, gpuFrameTime, shadowRefreshes, renderInfo } = report;
+        const { backend, frameTime, gpuFrameTime, shadowRefreshes, renderInfo } = report;
+        const backendTag = backend?.fallbackReason
+          ? `${backend.active} (fallback: ${backend.fallbackReason})`
+          : (backend?.active ?? 'webgl');
         console.log(
-          `Trial ${trial + 1}/${trialCount} ${mode} ${arena} | ${frameTime.sampleCount} frames | ` +
+          `Trial ${trial + 1}/${trialCount} ${mode} [${backendTag}] ${arena} | ${frameTime.sampleCount} frames | ` +
             `rAF p50/p95 ${frameTime.medianMs}/${frameTime.p95Ms} ms | GPU p50/p95 ` +
             `${gpuFrameTime ? `${gpuFrameTime.medianMs}/${gpuFrameTime.p95Ms} ms` : 'unavailable'} | ` +
             `last-frame calls ${renderInfo.calls} | shadow refreshes ${shadowRefreshes.hub}/${shadowRefreshes.vault}`,
