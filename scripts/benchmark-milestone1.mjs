@@ -123,6 +123,9 @@ function createCdpClient(wsUrl) {
     const ws = new WebSocket(wsUrl);
     let nextId = 1;
     const pending = new Map();
+    const errors = [];
+    const gpuError =
+      /WGSL|Invalid (ShaderModule|RenderPipeline|CommandBuffer)|GPUValidationError|Device Lost/i;
 
     ws.addEventListener('open', () => {
       const send = (method, params = {}) =>
@@ -131,11 +134,25 @@ function createCdpClient(wsUrl) {
           pending.set(id, { res, rej });
           ws.send(JSON.stringify({ id, method, params }));
         });
-      resolve({ ws, send });
+      resolve({ ws, send, errors });
     });
 
     ws.addEventListener('message', (ev) => {
       const msg = JSON.parse(String(ev.data));
+      if (msg.method === 'Log.entryAdded') {
+        const { level, text } = msg.params.entry;
+        if (
+          gpuError.test(text) ||
+          (level === 'error' && !text.startsWith('Failed to load resource'))
+        ) {
+          errors.push(text);
+        }
+      } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+        errors.push(msg.params.args.map((arg) => arg.value ?? arg.description).join(' '));
+      } else if (msg.method === 'Runtime.exceptionThrown') {
+        const { exception, text } = msg.params.exceptionDetails;
+        errors.push(exception?.description ?? text);
+      }
       if (msg.id && pending.has(msg.id)) {
         const { res, rej } = pending.get(msg.id);
         pending.delete(msg.id);
@@ -175,18 +192,23 @@ async function runInBrowserSession(browserPath, cdpPort, pageUrl, fn) {
   const browser = spawn(browserPath, launchArgs, { stdio: 'ignore', windowsHide: true });
   try {
     const wsUrl = await waitForCdp(cdpPort, pageUrl);
-    const { ws, send } = await createCdpClient(wsUrl);
+    const { ws, send, errors } = await createCdpClient(wsUrl);
     await send('Page.enable');
     await send('Runtime.enable');
+    await send('Log.enable');
     await send('Emulation.setDeviceMetricsOverride', {
       width: VIEWPORT.width,
       height: VIEWPORT.height,
       deviceScaleFactor: 1,
       mobile: false,
     });
-    const result = await fn(send);
-    ws.close();
-    return result;
+    try {
+      const result = await fn(send);
+      if (errors.length) throw new Error(`Browser rendering failed: ${errors[0]}`);
+      return result;
+    } finally {
+      ws.close();
+    }
   } finally {
     browser.kill();
     await new Promise((r) => setTimeout(r, 250));
@@ -222,6 +244,58 @@ async function evaluateWithRetry(send, expression, timeoutMs = 6000) {
   }
 }
 
+async function getActiveRenderer(expected) {
+  const deadline = performance.now() + 15000;
+  while (!window.__lanternholdBench) {
+    const startupError = document.querySelector('[data-startup-error]')?.textContent;
+    if (startupError) throw new Error(startupError);
+    if (performance.now() >= deadline) throw new Error('Renderer startup timed out');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  const { backend } = window.__lanternholdBench.getReport();
+  if (backend.active !== expected) {
+    throw new Error(
+      `Expected ${expected} but got ${backend.active}: ${backend.fallbackReason ?? 'no reason reported'}`,
+    );
+  }
+}
+
+async function checkFramePixels(png) {
+  const image = new Image();
+  image.src = `data:image/png;base64,${png}`;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 90;
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  const sample = (x, y) => (y * canvas.width + x) * 4;
+
+  // Sample the world away from the HUD and weapon. A clear color has no luminance range.
+  let min = 255;
+  let max = 0;
+  for (let y = 16; y < 72; y++) {
+    for (let x = 25; x < 72; x++) {
+      const i = sample(x, y);
+      const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      min = Math.min(min, luma);
+      max = Math.max(max, luma);
+    }
+  }
+  if (max - min < 12) throw new Error('World is missing from the combat frame');
+
+  // The rifle's gold crystal occupies this area at the scripted combat camera.
+  let goldPixels = 0;
+  for (let y = 45; y < 78; y++) {
+    for (let x = 100; x < 150; x++) {
+      const i = sample(x, y);
+      if (data[i] > 170 && data[i + 1] > 100 && data[i + 1] - data[i + 2] > 50) goldPixels++;
+    }
+  }
+  if (goldPixels < 10) throw new Error('Rifle is missing from the combat frame');
+}
+
 // Set up the Hub combat shot with scripted simulation steps, then resume native frames for timing.
 async function prepareHubCombatFrame() {
   const deadline = performance.now() + 5000;
@@ -240,23 +314,14 @@ async function prepareHubCombatFrame() {
   };
   Object.defineProperty(document, 'pointerLockElement', { get: () => (locked ? viewport : null) });
 
-  const nativeRaf = window.requestAnimationFrame.bind(window);
-  let nextFrame;
+  const bench = window.__lanternholdBench;
+  bench.pauseFrames();
   let timestamp = performance.now();
-  window.requestAnimationFrame = (callback) => {
-    nextFrame = callback;
-    return 1;
-  };
-  while (!nextFrame) {
-    if (performance.now() >= deadline) throw new Error('The game did not start rendering');
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  timestamp = performance.now();
 
   const advance = (frames, stepMs = 1000 / 15) => {
     for (let i = 0; i < frames; i++) {
       timestamp += stepMs;
-      nextFrame(timestamp);
+      bench.stepFrame(timestamp);
     }
   };
   const key = (code, down) =>
@@ -339,11 +404,12 @@ async function prepareHubCombatFrame() {
   key('Space', true);
   advance(1, 1000 / 30);
   key('Space', false);
-  window.__resumeHubBenchmark = () => {
-    window.requestAnimationFrame = nativeRaf;
-    nativeRaf(nextFrame);
-    delete window.__resumeHubBenchmark;
-  };
+  await new Promise((resolve) =>
+    requestAnimationFrame(() => {
+      bench.stepFrame(timestamp, true);
+      resolve();
+    }),
+  );
 }
 
 // Measure combat on the browser's real requestAnimationFrame loop.
@@ -365,7 +431,7 @@ async function runCombatBenchmark(arena) {
   const look = (movementX) => document.dispatchEvent(new MouseEvent('mousemove', { movementX }));
 
   if (arena === 'vault') window.__lanternholdBench.enterVaultBenchmark();
-  else window.__resumeHubBenchmark();
+  else window.__lanternholdBench.resumeFrames();
   await sleep(500);
   window.__lanternholdBench.resetFrameTime();
 
@@ -419,6 +485,7 @@ if (
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const browserPath = findBrowser();
+console.log(`Browser: ${browserPath}`);
 const { server, port } = await startServer();
 
 const results = [];
@@ -438,19 +505,31 @@ try {
           BASE_CDP_PORT + session++,
           pageUrl,
           async (send) => {
-            const capture = async () => {
+            const expectedBackend = mode.startsWith('webgpu') ? 'webgpu' : 'webgl';
+            await evaluateWithRetry(
+              send,
+              `(${getActiveRenderer.toString()})(${JSON.stringify(expectedBackend)})`,
+            );
+            const checkAndCapture = async () => {
               const shot = await send('Page.captureScreenshot', { format: 'png' });
-              fs.writeFileSync(screenshot, Buffer.from(shot.data, 'base64'));
+              if (expectedBackend === 'webgpu') {
+                await evaluateWithRetry(
+                  send,
+                  `(${checkFramePixels.toString()})(${JSON.stringify(shot.data)})`,
+                );
+              }
+              if (screenshot) fs.writeFileSync(screenshot, Buffer.from(shot.data, 'base64'));
             };
             if (arena === 'hub') {
               await evaluateWithRetry(send, `(${prepareHubCombatFrame.toString()})()`);
-              if (screenshot) await capture();
+              if (screenshot || expectedBackend === 'webgpu') await checkAndCapture();
             }
             const result = await evaluateWithRetry(
               send,
               `(${runCombatBenchmark.toString()})(${JSON.stringify(arena)})`,
             );
-            if (arena === 'vault' && screenshot) await capture();
+            if (arena === 'vault' && (screenshot || expectedBackend === 'webgpu'))
+              await checkAndCapture();
             return result;
           },
         );

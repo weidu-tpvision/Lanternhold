@@ -19,12 +19,14 @@ async function boot(): Promise<void> {
       <div class="overlay">
         <div class="menu-card">
           <div class="eyebrow">RENDERER INITIALIZATION ERROR</div>
-          <h1>WebGPU Unavailable</h1>
-          <p class="lead">${message}</p>
+          <h1>Game could not start</h1>
+          <p class="lead" data-startup-error></p>
           <p class="lead">Try <code>?backend=webgl</code> or <code>?backend=webgpu</code> (with WebGL 2 fallback).</p>
         </div>
       </div>
     `;
+    const detail = uiRoot.querySelector('[data-startup-error]');
+    if (detail) detail.textContent = message;
   }
 }
 

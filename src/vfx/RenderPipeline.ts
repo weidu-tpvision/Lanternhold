@@ -48,8 +48,16 @@ export interface LanternholdBenchReport {
 export interface LanternholdBenchHandle {
   getReport: () => LanternholdBenchReport;
   resetFrameTime: () => void;
+  pauseFrames: () => void;
+  stepFrame: (timestamp: number, render?: boolean) => void;
+  resumeFrames: () => void;
   enterVaultBenchmark: () => void;
 }
+
+type BenchmarkControls = Pick<
+  LanternholdBenchHandle,
+  'enterVaultBenchmark' | 'pauseFrames' | 'stepFrame' | 'resumeFrames'
+>;
 
 declare global {
   interface Window {
@@ -75,8 +83,10 @@ export interface RenderPipeline {
   readonly fallbackReason: string | null;
   readonly canvas: HTMLCanvasElement;
   readonly envTexture: THREE.Texture;
+  readonly profile: RenderProfile;
   readonly levelEffects?: LevelEffectsFactory;
-  installBenchmarkHandle(getMode: () => ScreenMode, enterVaultBenchmark: () => void): void;
+  validateFrame?(params: RenderFrameParams): Promise<void>;
+  installBenchmarkHandle(getMode: () => ScreenMode, controls: BenchmarkControls): void;
   setSize(width: number, height: number): void;
   clearDirtyShadows(): void;
   updateAtmosphere(x: number, z: number, dt: number, snap?: boolean): void;
@@ -120,7 +130,7 @@ export abstract class BaseRenderPipeline implements RenderPipeline {
   constructor(
     canvas: HTMLCanvasElement,
     scene: THREE.Scene,
-    protected readonly profile: RenderProfile,
+    public readonly profile: RenderProfile,
     enableBenchmark: boolean,
     fallbackReason: string | null = null,
   ) {
@@ -138,7 +148,7 @@ export abstract class BaseRenderPipeline implements RenderPipeline {
     }
   }
 
-  public installBenchmarkHandle(getMode: () => ScreenMode, enterVaultBenchmark: () => void): void {
+  public installBenchmarkHandle(getMode: () => ScreenMode, controls: BenchmarkControls): void {
     const recorder = this.frameTimeRecorder;
     if (!recorder) return;
     window.__lanternholdBench = {
@@ -149,7 +159,7 @@ export abstract class BaseRenderPipeline implements RenderPipeline {
         this.shadowRefreshes.hub = 0;
         this.shadowRefreshes.vault = 0;
       },
-      enterVaultBenchmark,
+      ...controls,
     };
   }
 
@@ -247,7 +257,7 @@ export abstract class BaseRenderPipeline implements RenderPipeline {
     if (this.dirtyShadowLights.size === 0) return;
     camera.updateWorldMatrix(true, false);
     this.shadowViewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.shadowFrustum.setFromProjectionMatrix(this.shadowViewProjection);
+    this.shadowFrustum.setFromProjectionMatrix(this.shadowViewProjection, camera.coordinateSystem);
 
     for (const light of this.dirtyShadowLights) {
       if (this.isShadowLightOccluded(light, level, playerX, playerZ)) continue;
@@ -578,7 +588,19 @@ export async function createRenderPipeline(
   camera: THREE.PerspectiveCamera,
   profile: RenderProfile,
   enableBenchmark: boolean,
+  fallbackReason: string | null = null,
 ): Promise<RenderPipeline> {
+  if (fallbackReason !== null) {
+    console.warn(`[Lanternhold] ${fallbackReason}; falling back to WebGL 2.`);
+    return new WebGLRenderPipeline(
+      cloneReplacementCanvas(canvas),
+      scene,
+      camera,
+      profile,
+      enableBenchmark,
+      fallbackReason,
+    );
+  }
   if (profile.backend === 'webgl') {
     const pipeline = new WebGLRenderPipeline(canvas, scene, camera, profile, enableBenchmark, null);
     console.info('[Lanternhold] Active renderer: WebGL 2');
@@ -613,7 +635,7 @@ export async function createRenderPipeline(
         ? `${probe.adapterLabel} · software`
         : probe.adapterLabel
       : null;
-    const pipeline = await WebGPURenderPipeline.create(
+    return await WebGPURenderPipeline.create(
       canvas,
       scene,
       camera,
@@ -621,10 +643,6 @@ export async function createRenderPipeline(
       enableBenchmark,
       adapterTag,
     );
-    console.info(
-      `[Lanternhold] Active renderer: WebGPU${adapterTag ? ` (${adapterTag})` : ''}${forceWebGPU ? ' [forced]' : ''}`,
-    );
-    return pipeline;
   } catch (err) {
     const reason = `WebGPU init failed: ${err instanceof Error ? err.message : String(err)}`;
     if (forceWebGPU) {

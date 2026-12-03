@@ -8,6 +8,7 @@ export interface RenderProfile {
   msaaSamples: number;
   gtao: boolean;
   fakeAO: boolean;
+  fakeAOOverride?: boolean;
   pixelRatio: number | null;
   resolveDepth: boolean;
   bloomScale: number;
@@ -121,6 +122,7 @@ export function parseRenderProfile(search: string): RenderProfile {
     msaaSamples,
     gtao,
     fakeAO,
+    ...(fakeAOOverride === null ? {} : { fakeAOOverride }),
     pixelRatio,
     resolveDepth: parseBoolParam(params.get('resolveDepth')) ?? false,
     bloomScale:
@@ -134,6 +136,16 @@ export function parseRenderProfile(search: string): RenderProfile {
     waterReflections: parseBoolParam(params.get('reflections')) ?? true,
     colorGrade: parseBoolParam(params.get('colorGrade')) ?? true,
     indirectLight: parseBoolParam(params.get('gi')) ?? true,
+  };
+}
+
+export function getWebGPURenderProfile(profile: RenderProfile): RenderProfile {
+  return {
+    ...profile,
+    msaaSamples: profile.msaaSamples >= 2 ? 4 : 0,
+    fakeAO: profile.fakeAOOverride ?? (profile.gtao || profile.fakeAO),
+    gtao: false,
+    resolveDepth: false,
   };
 }
 

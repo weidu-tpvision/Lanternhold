@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { FrameTimeRecorder, parseRenderProfile } from '../../src/game/RenderBenchmark';
+import {
+  FrameTimeRecorder,
+  getWebGPURenderProfile,
+  parseRenderProfile,
+} from '../../src/game/RenderBenchmark';
 import { probeWebGPUAvailability } from '../../src/vfx/RenderPipeline';
 
 describe('parseRenderProfile', () => {
@@ -64,6 +68,7 @@ describe('parseRenderProfile', () => {
       msaaSamples: 2,
       gtao: true,
       fakeAO: true,
+      fakeAOOverride: true,
       pixelRatio: 1.5,
       resolveDepth: false,
       bloomScale: 1,
@@ -107,6 +112,33 @@ describe('parseRenderProfile', () => {
       waterReflections: true,
       colorGrade: true,
       indirectLight: true,
+    });
+  });
+});
+
+describe('getWebGPURenderProfile', () => {
+  it('reports the supported sample count and restores contact AO when GTAO is unavailable', () => {
+    expect(
+      getWebGPURenderProfile(
+        parseRenderProfile('?backend=auto&render=gtao&msaa=2&resolveDepth=1&bloomScale=0.5'),
+      ),
+    ).toMatchObject({
+      backend: 'auto',
+      msaaSamples: 4,
+      gtao: false,
+      fakeAO: true,
+      resolveDepth: false,
+      bloomScale: 0.5,
+    });
+  });
+
+  it('honors an explicit contact AO opt-out', () => {
+    expect(
+      getWebGPURenderProfile(parseRenderProfile('?backend=webgpu&render=gtao&fakeAO=0')),
+    ).toMatchObject({
+      msaaSamples: 0,
+      gtao: false,
+      fakeAO: false,
     });
   });
 });

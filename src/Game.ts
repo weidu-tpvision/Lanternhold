@@ -32,6 +32,7 @@ import {
   createRenderPipeline,
   type LanternholdBenchHandle,
   type LanternholdBenchReport,
+  type RenderFrameParams,
   type RenderPipeline,
 } from './vfx/RenderPipeline';
 
@@ -76,36 +77,53 @@ export class Game {
   public static async create(canvas: HTMLCanvasElement, uiRoot: HTMLElement): Promise<Game> {
     const settings = loadSettings();
     const renderProfile = parseRenderProfile(window.location.search);
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x212638);
-    scene.fog = new THREE.FogExp2(0x212638, 0.014);
-
-    const player = new Player(window.innerWidth / window.innerHeight, settings.fov);
-    scene.add(player.camera);
-
     const enableBenchmark = new URLSearchParams(window.location.search).get('bench') === '1';
-    const renderPipeline = await createRenderPipeline(
-      canvas,
-      scene,
-      player.camera,
-      renderProfile,
-      enableBenchmark,
-    );
 
-    return new Game(uiRoot, settings, renderProfile, scene, player, renderPipeline);
+    const mount = async (target: HTMLCanvasElement, fallbackReason: string | null = null) => {
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x212638);
+      scene.fog = new THREE.FogExp2(0x212638, 0.014);
+      const player = new Player(window.innerWidth / window.innerHeight, settings.fov);
+      scene.add(player.camera);
+
+      const pipeline = await createRenderPipeline(
+        target,
+        scene,
+        player.camera,
+        renderProfile,
+        enableBenchmark,
+        fallbackReason,
+      );
+      return new Game(uiRoot, settings, scene, player, pipeline);
+    };
+
+    const game = await mount(canvas);
+    try {
+      await game.renderPipeline.validateFrame?.(game.getRenderFrameParams(0, false));
+    } catch (error) {
+      const reason = `WebGPU startup frame failed: ${error instanceof Error ? error.message : String(error)}`;
+      const target = game.renderPipeline.canvas;
+      game.dispose();
+      if (renderProfile.backend === 'webgpu-force') throw new Error(reason);
+      return mount(target, reason);
+    }
+
+    if (game.renderPipeline.activeBackend === 'webgpu') {
+      const adapter = game.renderPipeline.adapterLabel;
+      console.info(`[Lanternhold] Active renderer: WebGPU${adapter ? ` (${adapter})` : ''}`);
+    }
+    return game;
   }
 
   private constructor(
     uiRoot: HTMLElement,
     settings: UserSettings,
-    renderProfile: RenderProfile,
     scene: THREE.Scene,
     player: Player,
     renderPipeline: RenderPipeline,
   ) {
     this.settings = settings;
-    this.renderProfile = renderProfile;
+    this.renderProfile = renderPipeline.profile;
     this.scene = scene;
     this.player = player;
     this.renderPipeline = renderPipeline;
@@ -138,17 +156,6 @@ export class Game {
 
     this.player.viewmodelScene.environment = this.renderPipeline.envTexture;
     this.player.viewmodelScene.environmentIntensity = 0.2;
-
-    this.renderPipeline.installBenchmarkHandle(
-      () => this.mode,
-      () => {
-        this.runState.phase = 'vault_open';
-        this.runState.armVaultCheckpoint();
-        this.rebuildFromVaultCheckpoint();
-        this.mode = 'playing';
-        this.ui.setMode('playing');
-      },
-    );
 
     this.ui = new HudAndMenus(
       uiRoot,
@@ -190,6 +197,25 @@ export class Game {
   }
 
   public start(): void {
+    this.renderPipeline.installBenchmarkHandle(() => this.mode, {
+      enterVaultBenchmark: () => {
+        this.runState.phase = 'vault_open';
+        this.runState.armVaultCheckpoint();
+        this.rebuildFromVaultCheckpoint();
+        this.mode = 'playing';
+        this.ui.setMode('playing');
+      },
+      pauseFrames: () => window.cancelAnimationFrame(this.rafId),
+      stepFrame: (timestamp, render) => {
+        const dt = this.updateFrame(timestamp);
+        if (render) this.renderPipeline.renderFrame(this.getRenderFrameParams(dt, false));
+      },
+      resumeFrames: () => this.scheduleFrames(),
+    });
+    this.scheduleFrames();
+  }
+
+  private scheduleFrames(): void {
     this.lastTimestamp = performance.now();
     this.rafId = window.requestAnimationFrame((t) => this.loop(t));
   }
@@ -829,8 +855,14 @@ export class Game {
   }
 
   private loop(timestamp: number): void {
+    const measuring = this.renderPipeline.recordFrameDelta(timestamp - this.lastTimestamp);
+    const dt = this.updateFrame(timestamp);
+    this.renderPipeline.renderFrame(this.getRenderFrameParams(dt, measuring));
+    this.rafId = window.requestAnimationFrame((t) => this.loop(t));
+  }
+
+  private updateFrame(timestamp: number): number {
     const rawDeltaMs = timestamp - this.lastTimestamp;
-    const measuring = this.renderPipeline.recordFrameDelta(rawDeltaMs);
     const rawDt = rawDeltaMs / 1000;
     this.lastTimestamp = timestamp;
     const clampedDt = Math.min(Math.max(rawDt, 0), SIMULATION.maxFrameDeltaSeconds);
@@ -946,17 +978,20 @@ export class Game {
       }
     }
 
-    this.renderPipeline.renderFrame({
+    return clampedDt;
+  }
+
+  private getRenderFrameParams(dt: number, measuring: boolean): RenderFrameParams {
+    return {
       camera: this.player.camera,
       viewmodelScene: this.player.viewmodelScene,
       viewmodelCamera: this.player.viewmodelCamera,
       level: this.level,
       playerX: this.player.x,
       playerZ: this.player.z,
-      dt: clampedDt,
+      dt,
       renderViewmodel: this.mode !== 'epilogue' && this.mode !== 'won',
       measuring,
-    });
-    this.rafId = window.requestAnimationFrame((t) => this.loop(t));
+    };
   }
 }

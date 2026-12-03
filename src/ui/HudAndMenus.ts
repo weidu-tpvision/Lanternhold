@@ -109,7 +109,11 @@ export class HudAndMenus {
         : rendererInfo.fallbackReason
           ? 'WebGL 2 (fallback)'
           : 'WebGL 2';
-      badge.innerHTML = `<span class="renderer-badge-dot"></span><span>${label}</span>`;
+      const dot = document.createElement('span');
+      dot.className = 'renderer-badge-dot';
+      const text = document.createElement('span');
+      text.textContent = label;
+      badge.append(dot, text);
       if (rendererInfo.fallbackReason) {
         badge.title = rendererInfo.fallbackReason;
       }
