@@ -8,15 +8,20 @@ import {
   float,
   getShIrradianceAt,
   length,
+  lightPosition,
   max,
   mix,
   nodeObject,
   normalView,
   pass,
+  reference,
+  renderGroup,
   renderOutput,
   screenUV,
+  shadowPositionWorld,
   smoothstep,
   texture,
+  transformedNormalWorld,
   uniform,
   vec3,
   vec4,
@@ -26,6 +31,7 @@ import {
   type Node,
   type NodeBuilder,
   PMREMGenerator,
+  PointLightNode,
   PostProcessing,
   WebGPURenderer,
 } from 'three/webgpu';
@@ -64,6 +70,91 @@ class FragmentLightProbeNode extends LightProbeNode {
     const worldNormal = normalView.transformDirection(cameraViewMatrix);
     const irradiance = builder.getContext().irradiance as ReturnType<typeof vec3>;
     irradiance.addAssign(getShIrradianceAt(worldNormal, this.lightProbe));
+  }
+}
+
+interface ShadowNodeBuilderLike extends NodeBuilder {
+  createRenderTarget(width: number, height: number): THREE.RenderTarget;
+}
+
+interface PointShadowNodeLike {
+  light: THREE.PointLight;
+  shadow: Omit<THREE.PointLightShadow, 'map'> & {
+    filterNode?: unknown;
+    map: THREE.RenderTarget | null;
+  };
+  shadowMap: THREE.RenderTarget | null;
+  setupShadow: (builder: ShadowNodeBuilderLike) => unknown;
+  setupShadowCoord: (builder: ShadowNodeBuilderLike, shadowPosition: unknown) => unknown;
+  getShadowFilterFn: (type: THREE.ShadowMapType | null) => unknown;
+  setupShadowFilter: (
+    builder: ShadowNodeBuilderLike,
+    inputs: {
+      filterFn: unknown;
+      shadowTexture: THREE.Texture;
+      depthTexture: THREE.DepthTexture;
+      shadowCoord: unknown;
+      shadow: PointShadowNodeLike['shadow'];
+    },
+  ) => ReturnType<typeof float>;
+}
+
+class OpaquePointLightNode extends PointLightNode {
+  override setupShadowNode() {
+    const pointShadowNode = super.setupShadowNode();
+    // r174's ShadowNode.setupShadow() samples shadowMap.texture with shadowCoord.xy, which is a
+    // 3D world-space offset for PointLight (not a 2D atlas UV), and its clear pass leaves unwritten
+    // color texels at alpha = 0, erasing point-light shadows. Use the depth-compare result directly.
+    const shadowNodeImpl = pointShadowNode as unknown as PointShadowNodeLike;
+    shadowNodeImpl.setupShadow = function (
+      this: PointShadowNodeLike,
+      builder: ShadowNodeBuilderLike,
+    ) {
+      const { renderer } = builder;
+      const { light, shadow } = this;
+
+      const depthTexture = new THREE.DepthTexture(shadow.mapSize.width, shadow.mapSize.height);
+      depthTexture.compareFunction = THREE.LessCompare;
+
+      const shadowMap = builder.createRenderTarget(shadow.mapSize.width, shadow.mapSize.height);
+      shadowMap.depthTexture = depthTexture;
+
+      shadow.camera.updateProjectionMatrix();
+
+      const shadowIntensity = (
+        reference('intensity', 'float', shadow) as unknown as {
+          setGroup: (group: typeof renderGroup) => ReturnType<typeof float>;
+        }
+      ).setGroup(renderGroup);
+      const normalBias = (
+        reference('normalBias', 'float', shadow) as unknown as {
+          setGroup: (group: typeof renderGroup) => ReturnType<typeof float>;
+        }
+      ).setGroup(renderGroup);
+
+      const shadowPosition = shadowPositionWorld
+        .add(transformedNormalWorld.mul(normalBias))
+        .sub(lightPosition(light));
+      const shadowCoord = this.setupShadowCoord(builder, shadowPosition);
+      const filterFn = shadow.filterNode || this.getShadowFilterFn(renderer.shadowMap.type) || null;
+      if (filterFn === null) {
+        throw new Error('THREE.WebGPURenderer: Shadow map type not supported yet.');
+      }
+
+      const shadowNode = this.setupShadowFilter(builder, {
+        filterFn,
+        shadowTexture: shadowMap.texture,
+        depthTexture,
+        shadowCoord,
+        shadow,
+      });
+
+      this.shadowMap = shadowMap;
+      this.shadow.map = shadowMap;
+
+      return mix(float(1), shadowNode, shadowIntensity).toVar();
+    };
+    return pointShadowNode;
   }
 }
 
@@ -214,6 +305,8 @@ export class WebGPURenderPipeline extends BaseRenderPipeline {
     renderer.setClearColor(0x000000, 0);
     renderer.library.lightNodes.delete(THREE.LightProbe);
     renderer.library.addLight(FragmentLightProbeNode, THREE.LightProbe);
+    renderer.library.lightNodes.delete(THREE.PointLight);
+    renderer.library.addLight(OpaquePointLightNode, THREE.PointLight);
 
     const pmrem = new PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();

@@ -12,7 +12,7 @@ flowchart LR
     S1 --> S1B["里程碑 2（已完成）\n程序化体积光束（God Rays）\nGLSL 丁达尔光柱 + 视线柔和衰减"]
     S1B --> S1C["里程碑 3（已完成）\n蓄水池平面水面倒影（Reflector）\n+ 渲染位姿插值（高刷屏平滑）"]
     S1C --> S1D["里程碑 4（已完成）\n分区电影调色（ColorGradePass）\n+ 空间混合间接光（LightProbe GI）"]
-    S1D -.-> S2["WebGPU 原型\n验证渲染管线与性能收益"]
+    S1D --> S2["WebGPU 原型（已完成）\nTSL 后处理与材质 + 点光源阴影修复\n+ WebGL 2 自动回退与实测对比"]
     S0 --> S3["路径追踪实验（已完成）\n固定机位 Hub / Cistern 对比\nthree-gpu-pathtracer 0.0.23"]
     S0 -.-> S4["原生移植决策\n基于游戏需求评估 Godot 4"]
 ```
@@ -106,11 +106,19 @@ Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗
 
 当性能分析确认渲染提交、粒子计算或其他具体需求超出现有管线的能力时，再评估对应的后端或引擎改动。
 
-### 3.1 渲染后端升级：WebGL 2 → WebGPU
-- **原型目标**：WebGPU 提供通用计算着色器，可验证粒子计算或渲染提交的收益。用同一场景测量 CPU 与 GPU 开销，判断这些能力是否值得迁移。
-- **Three.js 路径**：迁移到 `WebGPURenderer` 与 **TSL（Three.js Shading Language）** 节点着色器。
-- **原型的通过条件**：按选定的 Three.js 版本迁移 `EffectComposer` 管线，检查 Bloom、色调映射、雾、透明特效和清深度后叠画的武器。验证目标浏览器上的初始化与 WebGL 回退，对比同一路线的帧时间和画面。 [Three.js WebGPU 后处理文档](https://threejs.org/manual/pages/webgpu-postprocessing.html)
-- **解锁新能力**：用 **Compute Shader** 把百万级粒子模拟、群聚 AI、GPU 视锥剔除（GPU Frustum Culling）直接放到 GPU 上并行跑。
+### 3.1 渲染后端升级：WebGL 2 → WebGPU（已完成：`S2`）
+- **实现落地**：新增 [src/vfx/WebGPURenderPipeline.ts](../src/vfx/WebGPURenderPipeline.ts) 与 [src/vfx/WebGPULevelEffects.ts](../src/vfx/WebGPULevelEffects.ts)，通过 `?backend=webgpu` 启用硬件 `WebGPURenderer` + **TSL（Three.js Shading Language）** 后处理（4× MSAA、选择性泛光、ACES 色调映射、分区调色、独立武器层、体积光柱与蓄水池平面倒影），不可用时自动回退至 WebGL 2。
+- **r174 兼容性修复**：
+  - `FragmentLightProbeNode`：在片元阶段使用导数法线计算 `LightProbe` 球谐间接光，修复 `flatShading` 表面顶点法线插值偏差。
+  - `OpaquePointLightNode`：修复 Three.js r174 `ShadowNode.setupShadow()` 用点光源三维偏移向量 `lightToPosition.xy` 采样 `shadowMap.texture` 且未清除颜色附件（导致 `shadowColor.a == 0` 抹除整盏点光源投影）的问题，改为直接使用深度比较结果 `mix(1, shadowNode, shadowIntensity)`，恢复大厅与金库点光源投影与 WebGL 2 一致。
+- **Intel Arc 140T（16 GB）两轮 A/B 实测**（`npm run benchmark:m1 -- --trials=2 msaa webgpu webgpu-baseline`，无头 Edge，1920 × 1080，1× 渲染比例，p50 / p95 取两轮均值）：
+
+| 场景 | WebGL 2（`msaa`，4× MSAA） | WebGPU（`webgpu`，4× MSAA） | WebGPU 基线（`webgpu-baseline`，无 MSAA） | WebGPU 4× MSAA 相对 WebGL 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Hub GPU 耗时（p50 / p95） | 11.54 ms / 12.76 ms | 8.72 ms / 9.86 ms | 8.23 ms / 9.11 ms | **−2.82 ms（−24.4%）** / −2.90 ms |
+| Vault GPU 耗时（p50 / p95） | 10.17 ms / 11.79 ms | 7.41 ms / 9.63 ms | 7.11 ms / 9.28 ms | **−2.76 ms（−27.1%）** / −2.16 ms |
+
+- **结论与后续能力**：在保持 M1–M4 完整画面与点光源投影一致的前提下，WebGPU 4× MSAA 在 Intel Arc 140T 上将中位 GPU 耗时降低了约 **24%–27%**，浏览器帧间隔 p95 稳定在 `16.8–17.1 ms`。后续可按需利用 **Compute Shader** 探索 GPU 粒子模拟、群聚 AI 或视锥剔除。 [Three.js WebGPU 后处理文档](https://threejs.org/manual/pages/webgpu-postprocessing.html)
 
 ### 3.2 引擎核心子系统升级
 1. **空间划分加速（Spatial Partitioning）**：

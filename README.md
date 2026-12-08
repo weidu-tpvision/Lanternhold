@@ -86,9 +86,9 @@ Both backends can render the same scene with nearly identical results when they 
 
 | WebGL 2 | WebGPU |
 | :---: | :---: |
-| ![WebGL 2 Hub combat frame with a long enemy shadow across the floor](./assets/hub-webgl2-comparison.jpg) | ![WebGPU Hub combat frame with a soft shadow around the enemy's feet](./assets/hub-webgpu-comparison.jpg) |
+| ![WebGL 2 Hub combat frame with a long enemy shadow across the floor](./assets/hub-webgl2-comparison.jpg) | ![WebGPU Hub combat frame with matching enemy and pillar shadows across the floor](./assets/hub-webgpu-comparison.jpg) |
 
-Hub benchmark captures from Chrome on Windows with an Intel Arc 140T at 1080p and 4× MSAA. The lighting and weapon look similar. In these captures, the WebGL 2 enemy shadow stretches into the foreground, while the WebGPU shadow stays near the enemy's feet.
+Hub benchmark captures from Edge/Chrome on Windows with an Intel Arc 140T at 1080p and 4× MSAA. After fixing Three.js r174's `PointShadowNode` color-attachment lookup (`OpaquePointLightNode` in `src/vfx/WebGPURenderPipeline.ts`), WebGPU matches WebGL 2's lighting, weapon rendering, and point-light cast shadows while cutting median GPU time by **24–27%** on Intel Arc 140T (**8.72 ms** Hub / **7.41 ms** Vault vs. **11.54 ms** / **10.17 ms** on WebGL 2).
 
 Open the game with `?backend=webgpu` to try hardware WebGPU with automatic WebGL 2 fallback. The renderer badge shows the active backend. WebGPU uses 4× MSAA when requested at 2 or more samples, and uses contact AO when a GTAO preset is selected unless `fakeAO=0` is set. Run `npm run benchmark:m1 -- --trials=1 webgpu webgpu-baseline` to check both WebGPU modes. Set `BROWSER_PATH` to Chrome's executable to select Chrome explicitly. The WebGPU benchmarks require the requested backend and check the captured combat frames.
 

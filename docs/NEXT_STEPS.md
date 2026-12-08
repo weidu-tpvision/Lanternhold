@@ -1,31 +1,26 @@
 # Lanternhold — Next Steps
 
-*Last updated: 2026-12-02*
+*Last updated: 2026-12-08*
 
 Lanternhold is a hands-on project for learning game development from design through implementation and playtesting. The playable game gives us a way to test design decisions and document what each experiment teaches.
 
 ## Current Baseline (Completed)
 
-All items from the code-review polish pass and structural cleanup are complete and committed on `main`:
+All items from the code-review polish pass, structural cleanup, WebGL 2 Milestones 1–4, fixed-camera path-tracer experiment (`S3`), and WebGPU + TSL prototype (`S2`) are complete on `main`:
 
-- `fb21a7e` — Mouse wheel forward/backward movement control
-- `c426e69` — Deterministic 60 Hz `WheelMoveController`, unit tests (`WheelMove.test.ts`), and updated controls docs
-- `3eb73d8` — Sibling enemy-vs-enemy collision separation, refresh-rate-independent camera shake, simulation-authoritative `VaultGuardian` weak-point hit detection, and hit-flash reset on defeat
-- `3454bbb` — Pooled bolt tracers and impact sparks in `EffectsManager`, dirty-checked HUD DOM updates, hidden-minimap guard, cached interactable wall occluders, and reused `EnemyStepContext`
-- `594bf15` — Extracted `InputController` and `RenderPipeline` from `Game.ts` (1,281 → ~670 lines), unified `rebuildRun()` / `rebuildFromVaultCheckpoint()`, shared `WORLD_MAP_BOUNDS` / `ROOM_BOUNDS` with `Minimap`, and added a master `GainNode` + `DynamicsCompressorNode` bus in `SoundEngine`
-- `05aa3b6` — Added Biome (`@biomejs/biome`) linting and formatting (`npm run check`, `check:fix`, `lint`, `format`) and wired `npm run check` into `.github/workflows/ci.yml`
-
-**Verification baseline:** `npm run check`, `npm run typecheck`, `npm test` (84 tests / 21 files), and `npm run build` all pass cleanly.
+- `fb21a7e` / `c426e69` — Deterministic 60 Hz mouse-wheel forward/backward movement (`WheelMoveController`), unit tests, and controls docs
+- `3eb73d8` / `3454bbb` — Enemy separation, refresh-rate-independent shake, simulation-authoritative weak-point hits, pooled VFX, dirty-checked HUD, and cached occluders
+- `594bf15` — Extracted `InputController` and `RenderPipeline` from `Game.ts`, shared map bounds with `Minimap`, and added a master `GainNode` + `DynamicsCompressorNode` bus in `SoundEngine`
+- `05aa3b6` — Added Biome (`@biomejs/biome`) linting/formatting and wired `npm run check` into CI
+- `cac76c8` / `54c4667` / `cc1e66a` / `39d633a` — Opt-in `?backend=webgpu` renderer (`WebGPURenderPipeline.ts`, `WebGPULevelEffects.ts`) with TSL post-processing, automatic WebGL 2 fallback, and side-by-side comparison docs
+- **WebGPU point-light shadow parity & benchmark (2026-12-08)** — Fixed Three.js r174 `PointShadowNode` missing cast shadows (`OpaquePointLightNode` in `WebGPURenderPipeline.ts`) and benchmarked 1080p Intel Arc 140T (`webgpu` 4× MSAA GPU p50 **8.72 ms** Hub / **7.41 ms** Vault vs. WebGL 2 **11.54 ms** / **10.17 ms**, a **24–27%** GPU reduction; details in [RENDERING_AND_ENGINE_UPGRADE_GUIDE.md](./RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#31-渲染后端升级webgl-2--webgpu已完成s2)).
 
 ---
 
-## First Action Tomorrow
+## Quick Maintenance (Optional)
 
-1. **Push `main` to `origin`** so GitHub Actions runs the updated CI pipeline (Biome `check` + `typecheck` + `test` + `build`):
-   ```bash
-   git push origin main
-   ```
-2. *(Optional quick cleanup)* Resolve the remaining non-blocking Biome warnings in `src/` (e.g., `Math.SQRT2` in `src/physics/navgrid.ts`, replacing `!` non-null assertions in `src/level/ProceduralTextures.ts` and `src/pathtracer.ts` with explicit guards) if you want zero warnings in `npm run check`.
+- Resolve any remaining non-blocking Biome warnings in `src/` (e.g., `Math.SQRT2` in `src/physics/navgrid.ts`, replacing `!` non-null assertions in `src/level/ProceduralTextures.ts` and `src/pathtracer.ts` with explicit guards) if you want zero warnings in `npm run check`.
+- Decide whether to merge or archive the `experiment/cistern-blender-arch` branch (optional Blender stone arch experiment in the Cistern).
 
 ---
 
@@ -51,24 +46,7 @@ Fortnite provides FOV sliders and a motion-blur toggle. GTA V offers first- and 
 
 ## Next Major Milestone — Choose a Track
 
-WebGL 2 Milestones 1–4 and the fixed-camera path-tracer experiment (`S3`) are complete (see [RENDERING_AND_ENGINE_UPGRADE_GUIDE.md](./RENDERING_AND_ENGINE_UPGRADE_GUIDE.md)). Pick one of the three tracks below depending on your priority:
-
-### Track A: WebGPU + TSL Prototype (`S2`) — *Graphics / Engine*
-
-**Goal:** Validate `WebGPURenderer` and Three.js Shading Language (TSL) post-processing on a dedicated branch, verify automatic WebGL fallback, and benchmark against the M1–M4 WebGL 2 baseline.
-
-**Concrete steps:**
-1. Create a feature branch: `git checkout -b webgpu-prototype`.
-2. Check Three.js `three/webgpu` and `three/tsl` exports in the installed `three@^0.174.0` (or evaluate upgrading to the latest Three.js release if needed for stable `WebGPURenderer` + `PostProcessing` nodes).
-3. Build a WebGPU-capable variant of `src/vfx/RenderPipeline.ts` (thanks to the extraction in `594bf15`, `Game.ts` stays decoupled):
-   - Async `await renderer.init()` during startup (`src/main.ts`).
-   - Port the post-processing chain (`ScaledBloomPass`, ACES tone mapping, `RoomColorGradePass`) to TSL `PostProcessing` nodes.
-   - Port `src/vfx/VolumetricLight.ts` custom GLSL shader to TSL (or verify shader compatibility).
-   - Verify the separate depth-cleared viewmodel pass (`player.viewmodelScene`).
-4. Verify WebGL fallback when WebGPU is unavailable or disabled.
-5. Run `npm run benchmark:m1` (or an equivalent Hub/Vault comparison) to compare CPU/GPU frame times, draw calls, and visual parity against the M1–M4 WebGL 2 baseline, and record results in `docs/RENDERING_AND_ENGINE_UPGRADE_GUIDE.md`.
-
----
+WebGL 2 Milestones 1–4, the WebGPU + TSL prototype (`S2`), and the fixed-camera path-tracer experiment (`S3`) are complete (see [RENDERING_AND_ENGINE_UPGRADE_GUIDE.md](./RENDERING_AND_ENGINE_UPGRADE_GUIDE.md)). Pick one of the two remaining tracks below depending on your priority:
 
 ### Track B: RTX 3070 Benchmark & Godot 4 Evaluation (`S4`) — *Hardware / Native Port*
 
