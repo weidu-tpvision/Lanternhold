@@ -110,15 +110,17 @@ Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗
 - **实现落地**：新增 [src/vfx/WebGPURenderPipeline.ts](../src/vfx/WebGPURenderPipeline.ts) 与 [src/vfx/WebGPULevelEffects.ts](../src/vfx/WebGPULevelEffects.ts)，通过 `?backend=webgpu` 启用硬件 `WebGPURenderer` + **TSL（Three.js Shading Language）** 后处理（4× MSAA、选择性泛光、ACES 色调映射、分区调色、独立武器层、体积光柱与蓄水池平面倒影），不可用时自动回退至 WebGL 2。
 - **r174 兼容性修复**：
   - `FragmentLightProbeNode`：在片元阶段使用导数法线计算 `LightProbe` 球谐间接光，修复 `flatShading` 表面顶点法线插值偏差。
-  - `OpaquePointLightNode`：修复 Three.js r174 `ShadowNode.setupShadow()` 用点光源三维偏移向量 `lightToPosition.xy` 采样 `shadowMap.texture` 且未清除颜色附件（导致 `shadowColor.a == 0` 抹除整盏点光源投影）的问题，改为直接使用深度比较结果 `mix(1, shadowNode, shadowIntensity)`，恢复大厅与金库点光源投影与 WebGL 2 一致。
+  - [`WebGPUPointLightShadowR174.ts`](../src/vfx/WebGPUPointLightShadowR174.ts)：Three.js r174 的 `ShadowNode.setupShadow()` 用点光源到片元的三维偏移向量采样阴影颜色纹理，而该纹理需要图集 UV。错误位置的颜色 alpha 会削弱或抹除投影。对不透明物体直接使用深度比较结果 `mix(1, shadowNode, shadowIntensity)`，恢复大厅与金库的点光源投影。基准脚本会检查 Hub 固定机位下敌人投影内外的地面亮度差。
 - **Intel Arc 140T（16 GB）两轮 A/B 实测**（`npm run benchmark:m1 -- --trials=2 msaa webgpu webgpu-baseline`，无头 Edge，1920 × 1080，1× 渲染比例，p50 / p95 取两轮均值）：
 
-| 场景 | WebGL 2（`msaa`，4× MSAA） | WebGPU（`webgpu`，4× MSAA） | WebGPU 基线（`webgpu-baseline`，无 MSAA） | WebGPU 4× MSAA 相对 WebGL 2 |
-| --- | ---: | ---: | ---: | ---: |
-| Hub GPU 耗时（p50 / p95） | 11.54 ms / 12.76 ms | 8.72 ms / 9.86 ms | 8.23 ms / 9.11 ms | **−2.82 ms（−24.4%）** / −2.90 ms |
-| Vault GPU 耗时（p50 / p95） | 10.17 ms / 11.79 ms | 7.41 ms / 9.63 ms | 7.11 ms / 9.28 ms | **−2.76 ms（−27.1%）** / −2.16 ms |
+WebGPU 现在用一对 GPU 队列时间戳包围整帧渲染，覆盖场景、阴影、武器和后处理。旧数据使用 Three.js r174 的逐渲染上下文计时，同一上下文只保留最后一组时间戳，因此每盏点光源的六个阴影面只计入最后一面。下表使用新计时器重测，耗时还可能受驱动调度和阴影刷新次数影响。
 
-- **结论与后续能力**：在保持 M1–M4 完整画面与点光源投影一致的前提下，WebGPU 4× MSAA 在 Intel Arc 140T 上将中位 GPU 耗时降低了约 **24%–27%**，浏览器帧间隔 p95 稳定在 `16.8–17.1 ms`。后续可按需利用 **Compute Shader** 探索 GPU 粒子模拟、群聚 AI 或视锥剔除。 [Three.js WebGPU 后处理文档](https://threejs.org/manual/pages/webgpu-postprocessing.html)
+| 场景 | WebGL 2（`msaa`，4× MSAA） | WebGPU（`webgpu`，4× MSAA） | WebGPU 基线（`webgpu-baseline`，无 MSAA） |
+| --- | ---: | ---: | ---: |
+| Hub GPU 耗时（p50 / p95） | 11.85 ms / 13.01 ms | 13.57 ms / 15.73 ms | 13.14 ms / 17.04 ms |
+| Vault GPU 耗时（p50 / p95） | 10.04 ms / 12.35 ms | 12.46 ms / 16.45 ms | 11.31 ms / 14.36 ms |
+
+- **本机结果**：在 Intel Arc 140T 的这两轮测试中，WebGPU 4× MSAA 的整帧 GPU 耗时中位数在 Hub 和 Vault 均高于 WebGL 2。WebGPU 4× MSAA 的浏览器帧间隔 p95 在 Hub 为 16.8–17.0 ms，在 Vault 为 16.8–24.6 ms。后续可按需利用 **Compute Shader** 探索 GPU 粒子模拟、群聚 AI 或视锥剔除。 [Three.js WebGPU 后处理文档](https://threejs.org/manual/pages/webgpu-postprocessing.html)
 
 ### 3.2 引擎核心子系统升级
 1. **空间划分加速（Spatial Partitioning）**：

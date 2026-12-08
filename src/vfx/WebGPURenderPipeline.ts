@@ -8,20 +8,15 @@ import {
   float,
   getShIrradianceAt,
   length,
-  lightPosition,
   max,
   mix,
   nodeObject,
   normalView,
   pass,
-  reference,
-  renderGroup,
   renderOutput,
   screenUV,
-  shadowPositionWorld,
   smoothstep,
   texture,
-  transformedNormalWorld,
   uniform,
   vec3,
   vec4,
@@ -31,20 +26,20 @@ import {
   type Node,
   type NodeBuilder,
   PMREMGenerator,
-  PointLightNode,
   PostProcessing,
   WebGPURenderer,
 } from 'three/webgpu';
 import {
   type ActiveRenderBackend,
-  FrameTimeRecorder,
   type FrameTimeStats,
   getWebGPURenderProfile,
   type RenderProfile,
 } from '../game/RenderBenchmark';
 import { RoomColorGradeState } from './ColorGradePass';
 import { BaseRenderPipeline, type RenderFrameParams } from './RenderPipeline';
+import { WebGPUFrameTimer } from './WebGPUFrameTimer';
 import { WEBGPU_LEVEL_EFFECTS } from './WebGPULevelEffects';
+import { OpaquePointLightNode } from './WebGPUPointLightShadowR174';
 
 interface WebGPUBackendLike {
   isWebGPUBackend?: boolean;
@@ -73,91 +68,6 @@ class FragmentLightProbeNode extends LightProbeNode {
   }
 }
 
-interface ShadowNodeBuilderLike extends NodeBuilder {
-  createRenderTarget(width: number, height: number): THREE.RenderTarget;
-}
-
-interface PointShadowNodeLike {
-  light: THREE.PointLight;
-  shadow: Omit<THREE.PointLightShadow, 'map'> & {
-    filterNode?: unknown;
-    map: THREE.RenderTarget | null;
-  };
-  shadowMap: THREE.RenderTarget | null;
-  setupShadow: (builder: ShadowNodeBuilderLike) => unknown;
-  setupShadowCoord: (builder: ShadowNodeBuilderLike, shadowPosition: unknown) => unknown;
-  getShadowFilterFn: (type: THREE.ShadowMapType | null) => unknown;
-  setupShadowFilter: (
-    builder: ShadowNodeBuilderLike,
-    inputs: {
-      filterFn: unknown;
-      shadowTexture: THREE.Texture;
-      depthTexture: THREE.DepthTexture;
-      shadowCoord: unknown;
-      shadow: PointShadowNodeLike['shadow'];
-    },
-  ) => ReturnType<typeof float>;
-}
-
-class OpaquePointLightNode extends PointLightNode {
-  override setupShadowNode() {
-    const pointShadowNode = super.setupShadowNode();
-    // r174's ShadowNode.setupShadow() samples shadowMap.texture with shadowCoord.xy, which is a
-    // 3D world-space offset for PointLight (not a 2D atlas UV), and its clear pass leaves unwritten
-    // color texels at alpha = 0, erasing point-light shadows. Use the depth-compare result directly.
-    const shadowNodeImpl = pointShadowNode as unknown as PointShadowNodeLike;
-    shadowNodeImpl.setupShadow = function (
-      this: PointShadowNodeLike,
-      builder: ShadowNodeBuilderLike,
-    ) {
-      const { renderer } = builder;
-      const { light, shadow } = this;
-
-      const depthTexture = new THREE.DepthTexture(shadow.mapSize.width, shadow.mapSize.height);
-      depthTexture.compareFunction = THREE.LessCompare;
-
-      const shadowMap = builder.createRenderTarget(shadow.mapSize.width, shadow.mapSize.height);
-      shadowMap.depthTexture = depthTexture;
-
-      shadow.camera.updateProjectionMatrix();
-
-      const shadowIntensity = (
-        reference('intensity', 'float', shadow) as unknown as {
-          setGroup: (group: typeof renderGroup) => ReturnType<typeof float>;
-        }
-      ).setGroup(renderGroup);
-      const normalBias = (
-        reference('normalBias', 'float', shadow) as unknown as {
-          setGroup: (group: typeof renderGroup) => ReturnType<typeof float>;
-        }
-      ).setGroup(renderGroup);
-
-      const shadowPosition = shadowPositionWorld
-        .add(transformedNormalWorld.mul(normalBias))
-        .sub(lightPosition(light));
-      const shadowCoord = this.setupShadowCoord(builder, shadowPosition);
-      const filterFn = shadow.filterNode || this.getShadowFilterFn(renderer.shadowMap.type) || null;
-      if (filterFn === null) {
-        throw new Error('THREE.WebGPURenderer: Shadow map type not supported yet.');
-      }
-
-      const shadowNode = this.setupShadowFilter(builder, {
-        filterFn,
-        shadowTexture: shadowMap.texture,
-        depthTexture,
-        shadowCoord,
-        shadow,
-      });
-
-      this.shadowMap = shadowMap;
-      this.shadow.map = shadowMap;
-
-      return mix(float(1), shadowNode, shadowIntensity).toVar();
-    };
-    return pointShadowNode;
-  }
-}
-
 /**
  * WebGPU render pipeline powered by Three.js WebGPURenderer and TSL PostProcessing.
  * Mirrors the WebGL 2 M1–M4 look (4x MSAA, HDR selective bloom, ACES tone mapping,
@@ -183,9 +93,7 @@ export class WebGPURenderPipeline extends BaseRenderPipeline {
   private readonly uContrast?: ReturnType<typeof uniform<number>>;
   private readonly uSaturation?: ReturnType<typeof uniform<number>>;
   private readonly uVignette?: ReturnType<typeof uniform<number>>;
-  private readonly gpuFrameSamples?: FrameTimeRecorder;
-  private timestampPending = false;
-  private disposed = false;
+  private readonly gpuTimer?: WebGPUFrameTimer;
 
   private constructor(
     canvas: HTMLCanvasElement,
@@ -207,7 +115,6 @@ export class WebGPURenderPipeline extends BaseRenderPipeline {
     scene.environmentIntensity = 0.16;
 
     if (enableBenchmark) {
-      this.gpuFrameSamples = new FrameTimeRecorder(0, 1200);
       this.renderer.info.autoReset = false;
     }
 
@@ -266,6 +173,9 @@ export class WebGPURenderPipeline extends BaseRenderPipeline {
       1,
     );
     this.resizeViewmodelTarget();
+    if (enableBenchmark && device.features.has('timestamp-query')) {
+      this.gpuTimer = new WebGPUFrameTimer(device);
+    }
   }
 
   public static async create(
@@ -284,7 +194,6 @@ export class WebGPURenderPipeline extends BaseRenderPipeline {
       antialias: profile.msaaSamples > 0,
       samples: profile.msaaSamples,
       powerPreference: 'high-performance',
-      trackTimestamp: enableBenchmark,
     });
 
     await renderer.init();
@@ -381,12 +290,11 @@ export class WebGPURenderPipeline extends BaseRenderPipeline {
   }
 
   protected override getGpuFrameTimeStats(): FrameTimeStats | null {
-    const stats = this.gpuFrameSamples?.getStats();
-    return stats && stats.sampleCount > 0 ? stats : null;
+    return this.gpuTimer?.getStats() ?? null;
   }
 
   protected override resetGpuTimer(): void {
-    this.gpuFrameSamples?.reset();
+    this.gpuTimer?.reset();
   }
 
   protected override updateColorGrade(x: number, z: number, dt: number, snap: boolean): void {
@@ -403,43 +311,30 @@ export class WebGPURenderPipeline extends BaseRenderPipeline {
     const { viewmodelScene, viewmodelCamera, renderViewmodel, measuring } = params;
     if (this.frameTimeRecorder) this.renderer.info.reset();
 
-    this.uShowViewmodel.value = renderViewmodel ? 1 : 0;
-    if (renderViewmodel) {
-      this.renderer.setRenderTarget(this.viewmodelTarget);
-      try {
-        this.renderer.render(viewmodelScene, viewmodelCamera);
-      } finally {
-        this.renderer.setRenderTarget(null);
+    this.gpuTimer?.beginFrame(measuring);
+    try {
+      this.uShowViewmodel.value = renderViewmodel ? 1 : 0;
+      if (renderViewmodel) {
+        this.renderer.setRenderTarget(this.viewmodelTarget);
+        try {
+          this.renderer.render(viewmodelScene, viewmodelCamera);
+        } finally {
+          this.renderer.setRenderTarget(null);
+        }
       }
-    }
-    this.postProcessing.render();
-
-    if (this.gpuFrameSamples && measuring && !this.timestampPending) {
-      this.timestampPending = true;
-      void this.renderer
-        .resolveTimestampsAsync(THREE.TimestampQuery.RENDER)
-        .then((ms) => {
-          if (!this.disposed && typeof ms === 'number' && ms > 0) {
-            this.gpuFrameSamples?.record(ms);
-          }
-        })
-        .catch(() => {
-          // Timestamp queries may be unavailable on some adapters/drivers.
-        })
-        .finally(() => {
-          this.timestampPending = false;
-        });
+      this.postProcessing.render();
+    } finally {
+      this.gpuTimer?.endFrame();
     }
   }
 
   protected override disposeBackend(): void {
-    this.disposed = true;
     this.envRenderTarget.dispose();
     this.scenePass.dispose();
     this.bloomPass?.dispose();
     this.viewmodelTarget.dispose();
     this.postProcessing.dispose();
-    this.gpuFrameSamples?.reset();
+    this.gpuTimer?.dispose();
     this.renderer.dispose();
   }
 }

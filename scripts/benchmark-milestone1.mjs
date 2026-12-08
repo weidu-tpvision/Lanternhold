@@ -260,7 +260,7 @@ async function getActiveRenderer(expected) {
   }
 }
 
-async function checkFramePixels(png) {
+async function checkFramePixels(png, arena) {
   const image = new Image();
   image.src = `data:image/png;base64,${png}`;
   await image.decode();
@@ -271,6 +271,7 @@ async function checkFramePixels(png) {
   context.drawImage(image, 0, 0, canvas.width, canvas.height);
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
   const sample = (x, y) => (y * canvas.width + x) * 4;
+  const luminance = (i) => 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
 
   // Sample the world away from the HUD and weapon. A clear color has no luminance range.
   let min = 255;
@@ -278,7 +279,7 @@ async function checkFramePixels(png) {
   for (let y = 16; y < 72; y++) {
     for (let x = 25; x < 72; x++) {
       const i = sample(x, y);
-      const luma = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      const luma = luminance(i);
       min = Math.min(min, luma);
       max = Math.max(max, luma);
     }
@@ -294,6 +295,22 @@ async function checkFramePixels(png) {
     }
   }
   if (goldPixels < 10) throw new Error('Rifle is missing from the combat frame');
+
+  if (arena === 'hub') {
+    // The scripted Hub camera puts the enemy's cast shadow left of an illuminated floor patch.
+    // Sample beyond its feet to exclude the contact shadow.
+    const meanFloorLuma = (left) => {
+      let total = 0;
+      for (let y = 65; y < 70; y++) {
+        for (let x = left; x < left + 5; x++) total += luminance(sample(x, y));
+      }
+      return total / 25;
+    };
+    const contrast = meanFloorLuma(89) - meanFloorLuma(72);
+    if (contrast < 12) {
+      throw new Error(`Hub enemy cast shadow is missing (floor contrast ${contrast.toFixed(1)})`);
+    }
+  }
 }
 
 // Set up the Hub combat shot with scripted simulation steps, then resume native frames for timing.
@@ -515,7 +532,7 @@ try {
               if (expectedBackend === 'webgpu') {
                 await evaluateWithRetry(
                   send,
-                  `(${checkFramePixels.toString()})(${JSON.stringify(shot.data)})`,
+                  `(${checkFramePixels.toString()})(${JSON.stringify(shot.data)}, ${JSON.stringify(arena)})`,
                 );
               }
               if (screenshot) fs.writeFileSync(screenshot, Buffer.from(shot.data, 'base64'));

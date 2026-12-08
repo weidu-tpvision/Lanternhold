@@ -13,7 +13,7 @@ All items from the code-review polish pass, structural cleanup, WebGL 2 Mileston
 - `594bf15` — Extracted `InputController` and `RenderPipeline` from `Game.ts`, shared map bounds with `Minimap`, and added a master `GainNode` + `DynamicsCompressorNode` bus in `SoundEngine`
 - `05aa3b6` — Added Biome (`@biomejs/biome`) linting/formatting and wired `npm run check` into CI
 - `cac76c8` / `54c4667` / `cc1e66a` / `39d633a` — Opt-in `?backend=webgpu` renderer (`WebGPURenderPipeline.ts`, `WebGPULevelEffects.ts`) with TSL post-processing, automatic WebGL 2 fallback, and side-by-side comparison docs
-- **WebGPU point-light shadow parity & benchmark (2026-12-08)** — Fixed Three.js r174 `PointShadowNode` missing cast shadows (`OpaquePointLightNode` in `WebGPURenderPipeline.ts`) and benchmarked 1080p Intel Arc 140T (`webgpu` 4× MSAA GPU p50 **8.72 ms** Hub / **7.41 ms** Vault vs. WebGL 2 **11.54 ms** / **10.17 ms**, a **24–27%** GPU reduction; details in [RENDERING_AND_ENGINE_UPGRADE_GUIDE.md](./RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#31-渲染后端升级webgl-2--webgpu已完成s2)).
+- **WebGPU point-light shadows and benchmarking (2026-12-08)** — Isolated the Three.js r174 shadow workaround in `WebGPUPointLightShadowR174.ts`, added a Hub cast-shadow check, and measured full-frame GPU time at 1080p on Intel Arc 140T. [Rendering and engine upgrade guide](./RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#31-渲染后端升级webgl-2--webgpu已完成s2)
 
 ---
 
