@@ -58,6 +58,11 @@ const WALL_TORCHES := [
 
 func _ready() -> void:
 	_rebuild_hub()
+	if not Engine.is_editor_hint():
+		var parent := get_parent()
+		if parent is NavigationRegion3D:
+			# Bake Godot's 3D NavMesh synchronously once Hub geometry is built
+			(parent as NavigationRegion3D).bake_navigation_mesh(false)
 
 
 func _rebuild_hub() -> void:
