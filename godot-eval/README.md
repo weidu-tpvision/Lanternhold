@@ -14,6 +14,14 @@ Or run the playable Hub combat slice directly:
 & "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot-eval
 ```
 
+## Export Standalone Windows `.exe` (No Godot Install Needed)
+
+With the Godot 4.7.2 export templates installed, build a single-file `builds/windows/Lanternhold.exe` (with `.pck` embedded):
+
+```powershell
+& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot_console.exe" --headless --path godot-eval --export-release "Windows Desktop" builds/windows/Lanternhold.exe
+```
+
 ## Controls & Live Effect Toggles
 
 | Key | Action |
