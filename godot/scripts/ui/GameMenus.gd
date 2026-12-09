@@ -19,6 +19,7 @@ var _sens_slider: HSlider
 var _sens_val: Label
 var _vol_slider: HSlider
 var _vol_val: Label
+var _shake_check: CheckButton
 var _motion_check: CheckButton
 var _sdfgi_check: CheckButton
 var _volfog_check: CheckButton
@@ -197,6 +198,9 @@ func _build_pause_ui(panel: PanelContainer) -> void:
 	# Toggles grid
 	var grid := GridContainer.new()
 	grid.columns = 2
+	_shake_check = CheckButton.new()
+	_shake_check.text = "Camera Shake"
+	_shake_check.toggled.connect(_on_toggle_changed)
 	_motion_check = CheckButton.new()
 	_motion_check.text = "Motion Effects"
 	_motion_check.toggled.connect(_on_toggle_changed)
@@ -212,7 +216,7 @@ func _build_pause_ui(panel: PanelContainer) -> void:
 	_msaa_check = CheckButton.new()
 	_msaa_check.text = "4x MSAA"
 	_msaa_check.toggled.connect(_on_toggle_changed)
-	for c in [_motion_check, _sdfgi_check, _volfog_check, _ssao_check, _msaa_check]:
+	for c in [_shake_check, _motion_check, _sdfgi_check, _volfog_check, _ssao_check, _msaa_check]:
 		grid.add_child(c)
 	box.add_child(grid)
 
@@ -290,6 +294,7 @@ func _sync_settings_controls() -> void:
 	_sens_val.text = "%.2fx" % Settings.sensitivity
 	_vol_slider.set_value_no_signal(Settings.volume)
 	_vol_val.text = "%d%%" % int(round(Settings.volume * 100.0))
+	_shake_check.set_pressed_no_signal(Settings.camera_shake)
 	_motion_check.set_pressed_no_signal(Settings.motion_effects)
 	_sdfgi_check.set_pressed_no_signal(Settings.sdfgi_enabled)
 	_volfog_check.set_pressed_no_signal(Settings.volumetric_fog_enabled)
@@ -308,6 +313,7 @@ func _on_slider_changed(_val: float) -> void:
 
 
 func _on_toggle_changed(_pressed: bool) -> void:
+	Settings.camera_shake = _shake_check.button_pressed
 	Settings.motion_effects = _motion_check.button_pressed
 	Settings.sdfgi_enabled = _sdfgi_check.button_pressed
 	Settings.volumetric_fog_enabled = _volfog_check.button_pressed

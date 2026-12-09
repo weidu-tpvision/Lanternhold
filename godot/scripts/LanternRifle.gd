@@ -142,6 +142,8 @@ func _fire_shot(cam: Camera3D, world_root: Node3D, hold_tracer := false) -> void
 				guardian.apply_weak_point_damage(Balance.RIFLE_DAMAGE)
 				hit_enemy = true
 				SoundSynth.play_sfx("weak_hit")
+				if not Input.get_connected_joypads().is_empty():
+					Input.start_joy_vibration(0, 0.45, 0.25, 0.14)
 		elif collider and collider.has_method("apply_damage"):
 			collider.apply_damage(Balance.RIFLE_DAMAGE)
 			hit_enemy = true

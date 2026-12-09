@@ -16,6 +16,7 @@ signal interact_prompt_changed(prompt: String)
 var health: float = Balance.PLAYER_MAX_HEALTH
 
 var _pitch := 0.0
+var _shake_trauma := 0.0
 var _capture_mode := false
 var _trigger_held := false
 var _spawn_pos := Vector3.ZERO
@@ -69,6 +70,10 @@ func take_damage(amount: float) -> void:
 	health_changed.emit(health, Balance.PLAYER_MAX_HEALTH)
 	damage_taken.emit(amount)
 	SoundSynth.play_sfx("damage")
+	if Settings.camera_shake:
+		_shake_trauma = minf(1.0, _shake_trauma + 0.55)
+	if not Input.get_connected_joypads().is_empty():
+		Input.start_joy_vibration(0, 0.35, 0.65, 0.18)
 	if health <= 0.0:
 		RunState.mark_lost()
 		died.emit()
@@ -186,6 +191,13 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 
 	move_and_slide()
+
+	if _shake_trauma > 0.0:
+		_shake_trauma = maxf(0.0, _shake_trauma - delta * 2.8)
+		var mag := _shake_trauma * _shake_trauma * 0.06
+		camera.position = Vector3(randf_range(-mag, mag), Balance.PLAYER_EYE_HEIGHT + randf_range(-mag, mag), 0.0)
+	else:
+		camera.position = Vector3(0.0, Balance.PLAYER_EYE_HEIGHT, 0.0)
 
 	viewmodel_cam.fov = camera.fov
 	var fire_action := Input.is_action_pressed("fire") and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or not Input.get_connected_joypads().is_empty())

@@ -1,61 +1,60 @@
 # Lanternhold — Godot 4 Edition
 
-This standalone Godot 4.7 project recreates the Hub combat slice with Vulkan **Forward+**, 3D physics, and baked 3D navigation. It lives alongside the [Three.js browser game](../README.md), which supports WebGL 2 and WebGPU.
+A complete, standalone Godot 4.7 implementation of **Lanternhold** powered by **Vulkan Forward+**, 3D physics, baked full-fortress 3D navigation, custom spatial shaders, GPU particles, 3D spatialized audio, and gamepad support. It lives alongside the [Three.js browser version](../README.md).
 
-## Open in the Godot 4 Editor
+## Play or Open in the Godot 4 Editor
+
+**Run the exported Windows standalone build (no Godot install needed):**
 
 ```powershell
-& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot -e
+.\godot\builds\windows\Lanternhold.exe
 ```
 
-Or run the playable Hub combat slice directly:
+**Run directly from the Godot 4 CLI:**
 
 ```powershell
 & "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot
 ```
 
-## Export Standalone Windows `.exe` (No Godot Install Needed)
-
-With the Godot 4.7.2 export templates installed, build a single-file `builds/windows/Lanternhold.exe` (with `.pck` embedded):
+**Open in the Godot 4 Editor:**
 
 ```powershell
-New-Item -ItemType Directory -Force -Path godot/builds/windows | Out-Null
+& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot -e
+```
+
+## Export Standalone Windows `.exe`
+
+With the Godot 4.7.2 export templates installed, build a single-file `godot/builds/windows/Lanternhold.exe` (with `.pck` embedded):
+
+```powershell
 & "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot_console.exe" --headless --path godot --export-release "Windows Desktop" builds/windows/Lanternhold.exe
 ```
 
-## Controls & Live Effect Toggles
+## Controls (Keyboard + Mouse & Gamepad)
 
-| Key | Action |
-| --- | --- |
-| `W` `A` `S` `D` / Arrows | Move (6.0 m/s walk) |
-| `Shift` | Sprint (9.0 m/s) |
-| Mouse | Look (click window to re-capture cursor) |
-| Left Mouse Button / `Space` | Fire Lantern Rifle (hold for auto-fire; watch heat bar) |
-| `R` | Respawn Prowler & reset health/heat |
-| `Esc` | Release mouse cursor |
-| `F1` | Toggle **SDFGI** (real-time Signed Distance Field Global Illumination) |
-| `F2` | Toggle **VolumetricFog** (real 3D volumetric haze around lantern & torches) |
-| `F3` | Toggle **SSAO** (real screen-space ambient occlusion) |
-| `F4` | Toggle **4× MSAA** for the world and rifle viewmodel |
+| Action | Keyboard / Mouse | Gamepad |
+| --- | --- | --- |
+| Move | `W` `A` `S` `D` / Arrows | Left Stick |
+| Sprint | Hold `Shift` | `L3` |
+| Look | Mouse | Right Stick |
+| Fire Lantern Rifle | Hold Left Mouse Button / `Space` | `RT` |
+| Interact (Seals / Mara) | `E` | `X` / `Square` |
+| Toggle Minimap | `M` | `Select` / `Back` |
+| Pause & Settings | `Esc` | — |
+| Quick Retry / Reset | `R` (Vault checkpoint if armed; `Shift+R` full reset) | — |
+| Live Forward+ Toggles | `F1` SDFGI · `F2` VolFog · `F3` SSAO · `F4` 4× MSAA | — |
 
-## What's Inside (Option A Systems to Explore)
+## What's Inside
 
-1. **`scenes/Hub.tscn` (Scene Tree):**
-   - `WorldEnvironment`: live `SDFGI`, `VolumetricFog`, `SSAO`, `Glow`, and `ACES` tonemapping.
-   - `HubNavRegion` (`NavigationRegion3D`) + `HubGeometry` (`scripts/HubBuilder.gd` with `@tool`): builds the Central Hub in both the Editor viewport and at runtime, then bakes Godot's built-in 3D `NavigationMesh` around the walls and pillars.
-   - `Prowler` (`CharacterBody3D`, `scripts/Prowler.gd`): uses `NavigationAgent3D` for 3D NavMesh pathfinding, implements `patrol → chase → windup → recovery → defeated` (with raised-arms telegraph and blood-free flip defeat), and emits Godot signals (`damaged`, `defeated`, `melee_hit_player`).
-   - `ViewmodelLayer` (`CanvasLayer` → `SubViewport` with `own_world_3d = true`): renders `LanternRifle` (`scripts/LanternRifle.gd`) on a dedicated transparent viewport so the rifle never clips into walls and doesn't re-run `SDFGI`/`VolumetricFog`.
-   - `SoundSynth` (`scripts/SoundSynth.gd`): procedural in-memory `AudioStreamWAV` sound effects (rifle fire, hit confirm, overheat, windup, damage, defeat chord).
-   - `PerfHud` (`scripts/PerfHud.gd`): crosshair + gold hit-confirm tick, health bar, red damage flash, rifle heat bar, objective pill, and `F1`–`F4` toggles.
-
-## Intel Arc 140T 1080p Benchmark Snapshot
-
-Captured via:
-```powershell
-& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot_console.exe" --path godot --resolution 1920x1080 -- --capture=C:/Users/wei.du/WorkAtTPVision/test/maze_runner/benchmark-results/godot4-hub-combat.png
-```
-
-- **Renderer:** Vulkan 1.4.348 Forward+ on Intel Arc 140T (16 GB)
-- **Settings:** 1920×1080, 4× MSAA, 4096 soft shadow atlas, **SDFGI + VolumetricFog + SSAO + Glow + ACES all ON** + `SubViewport` viewmodel + Prowler + baked 3D NavMesh
-- **Frame time (120 frames):** **p50 = 12.12 ms / p95 = 12.50 ms** (~80–83 FPS; walkthrough without combat SubViewport was `10.61 ms` p50)
-- **Playtest note.** The Godot Hub felt more comfortable during the large-display playtest. The Godot controller applies received mouse deltas directly. [Godot player controller](scripts/Player.gd) · [Browser smoothing experiment](../docs/NEXT_STEPS.md#browser-mouse-look-smoothing-experiment)
+- **Full 6-Zone Fortress (`scenes/Fortress.tscn`, `scripts/FortressBuilder.gd`):**
+  - **Central Hub**, **Blue Cistern** (custom animated water shader `shaders/cistern_water.gdshader`), **Amber Forge** (`GPUParticles3D` rising embers), **Wing Connector**, **Vault**, **Service Passage**, and **Outdoor Victory Courtyard** (twilight `ProceduralSkyMaterial` sky).
+  - Full-fortress baked 3D `NavigationMesh` and distance-faded per-room `OmniLight3D` lighting.
+- **Complete Progression & Interactables (`scripts/interactables/`, `scripts/FortressController.gd`):**
+  - 5 `Tween`-animated sliding `DoorGate`s, Blue & Amber `SealPedestal`s with `GPUParticles3D` activation bursts, 3 `Area3D` `MedkitPickup`s, and Princess Mara's 4-sided iron `MaraCell` with illuminated escape lanterns.
+- **All 8 Enemies & Vault Guardian Boss (`scripts/Prowler.gd`, `scripts/enemies/`):**
+  - **Prowlers** (melee NavMesh pursuers), **Spitters** (charge-ring telegraph + glowing `SpitterOrb` projectiles), and the **Vault Guardian** boss (lit floor charge-path telegraph, wall/pillar crash stun, `Area3D` back-crystal weak point for `2.2×` damage, and live boss health bar).
+  - Blood-free flip defeat + `DefeatBurst` starlight `GPUParticles3D`.
+- **No-Clip Viewmodel, 3D Audio & Complete UI (`scripts/ui/`, `scripts/core/`):**
+  - Self-contained `Player.tscn` with dedicated `SubViewport` Lantern Rifle, optional camera shake, and gamepad vibration haptics.
+  - Procedural in-memory `AudioStreamWAV` synthesizer (`SoundSynth.gd`) with 2D weapon/UI audio and 3D spatialized `AudioStreamPlayer3D` enemy/world cues.
+  - Title Screen, Pause & Settings menu (persisted in `user://settings.cfg`), Try Again (with Vault Checkpoint Retry), Victory Recap (with saved personal best in `user://records.cfg`), and toggleable 2D `Minimap`.

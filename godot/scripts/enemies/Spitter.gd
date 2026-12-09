@@ -116,6 +116,7 @@ func apply_damage(amount: float) -> void:
 		_body_mat.emission_enabled = false
 		_charge_ring.visible = false
 		_col_shape.set_deferred("disabled", true)
+		DefeatBurst.spawn(get_parent(), global_position + Vector3.UP * 1.1, Color("#34f5c5"), 26)
 		SoundSynth.play_sfx_3d("defeat", global_position + Vector3.UP)
 		RunState.record_enemy_defeated(encounter_id, enemy_id, Balance.SPITTER_STARS)
 		defeated.emit(enemy_id)

@@ -20,6 +20,9 @@ const MEASURE_FRAMES := 120
 
 var _objective_panel: PanelContainer
 var _objective_label: Label
+var _boss_panel: PanelContainer
+var _boss_bar: ProgressBar
+var _boss_label: Label
 var _interact_panel: PanelContainer
 var _interact_label: Label
 var _health_bar: ProgressBar
@@ -111,6 +114,35 @@ func _build_combat_hud() -> void:
 	obj_margin.add_child(_objective_label)
 	_objective_panel.add_child(obj_margin)
 	add_child(_objective_panel)
+
+	# Vault Guardian Boss Health Bar (appears when inside the Vault)
+	_boss_panel = PanelContainer.new()
+	_boss_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_boss_panel.offset_left = -220.0
+	_boss_panel.offset_right = 220.0
+	_boss_panel.offset_top = 64.0
+	_boss_panel.offset_bottom = 114.0
+	_boss_panel.visible = false
+	var boss_margin := MarginContainer.new()
+	boss_margin.add_theme_constant_override("margin_left", 14)
+	boss_margin.add_theme_constant_override("margin_right", 14)
+	boss_margin.add_theme_constant_override("margin_top", 6)
+	boss_margin.add_theme_constant_override("margin_bottom", 6)
+	var boss_box := VBoxContainer.new()
+	_boss_label = Label.new()
+	_boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_label.text = "VAULT GUARDIAN"
+	_boss_label.add_theme_color_override("font_color", Color("#ffd559"))
+	_boss_bar = ProgressBar.new()
+	_boss_bar.max_value = Balance.GUARDIAN_MAX_HEALTH
+	_boss_bar.value = Balance.GUARDIAN_MAX_HEALTH
+	_boss_bar.show_percentage = false
+	_boss_bar.custom_minimum_size = Vector2(380, 12)
+	boss_box.add_child(_boss_label)
+	boss_box.add_child(_boss_bar)
+	boss_margin.add_child(boss_box)
+	_boss_panel.add_child(boss_margin)
+	add_child(_boss_panel)
 
 	# Center crosshair + hit-confirm tick
 	var cross := Label.new()
@@ -222,6 +254,8 @@ func _layout_objective() -> void:
 	_objective_panel.position.y = (
 		perf_bottom_right.y + PANEL_GAP if centered_left < perf_bottom_right.x + PANEL_GAP else TOP_MARGIN
 	)
+	if _boss_panel:
+		_boss_panel.position.y = _objective_panel.position.y + _objective_panel.size.y + 8.0
 
 
 func _on_objective_changed(text: String) -> void:
@@ -299,6 +333,7 @@ func _process(delta: float) -> void:
 
 	if _frame_count % 10 == 0:
 		_update_hud_text()
+	_update_boss_bar()
 
 	if not _capture_path.is_empty() and _frame_count == WARMUP_FRAMES + MEASURE_FRAMES:
 		_capture_requested = true
@@ -306,6 +341,28 @@ func _process(delta: float) -> void:
 			_rifle.fired.connect(_capture_rendered_shot, CONNECT_ONE_SHOT)
 		if _player and _player.has_method("request_capture_shot"):
 			_player.request_capture_shot()
+
+
+func _update_boss_bar() -> void:
+	if _boss_panel == null or _player == null or not (_player is Node3D):
+		return
+	var in_vault := (_player as Node3D).global_position.z <= -11.5
+	if not in_vault:
+		_boss_panel.visible = false
+		return
+	var guardian: VaultGuardian = null
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is VaultGuardian:
+			guardian = e
+			break
+	if guardian == null or guardian.health <= 0.0:
+		_boss_panel.visible = false
+		return
+	_boss_panel.visible = true
+	_boss_bar.max_value = Balance.GUARDIAN_MAX_HEALTH
+	_boss_bar.value = guardian.health
+	var stunned := guardian.state == VaultGuardian.State.STUNNED
+	_boss_label.text = "VAULT GUARDIAN — STUNNED! AIM AT BACK CRYSTAL!" if stunned else "VAULT GUARDIAN  (%d / %d)" % [int(round(guardian.health)), int(round(Balance.GUARDIAN_MAX_HEALTH))]
 
 
 func _update_hud_text() -> void:

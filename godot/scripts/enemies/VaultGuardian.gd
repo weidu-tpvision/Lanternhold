@@ -129,6 +129,7 @@ func _apply_scaled_damage(final_amount: float, is_weak_point: bool) -> void:
 		_body_mat.emission_enabled = false
 		_col_shape.set_deferred("disabled", true)
 		_weak_point_area.set_deferred("monitorable", false)
+		DefeatBurst.spawn(get_parent(), global_position + Vector3.UP * 1.4, Color("#ffd559"), 48)
 		SoundSynth.play_sfx_3d("defeat", global_position + Vector3.UP * 1.4)
 		RunState.record_enemy_defeated(encounter_id, enemy_id, Balance.GUARDIAN_STARS)
 		defeated.emit(enemy_id)

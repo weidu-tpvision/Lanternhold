@@ -111,6 +111,7 @@ func apply_damage(amount: float) -> void:
 		_hit_flash_timer = 0.0
 		_body_mat.emission_enabled = false
 		col_shape.disabled = true
+		DefeatBurst.spawn(get_parent(), global_position + Vector3.UP, Color("#d08cff"), 24)
 		SoundSynth.play_sfx_3d("defeat", global_position + Vector3.UP)
 		RunState.record_enemy_defeated(encounter_id, enemy_id, Balance.PROWLER_STARS)
 		defeated.emit(enemy_id)
