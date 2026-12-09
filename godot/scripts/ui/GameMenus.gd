@@ -25,6 +25,9 @@ var _sdfgi_check: CheckButton
 var _volfog_check: CheckButton
 var _ssao_check: CheckButton
 var _msaa_check: CheckButton
+var _scale_btn: Button
+
+const RENDER_SCALE_PRESETS := [0.0, 0.5, 0.67, 0.75, 1.0]
 
 var _in_title := true
 var _capture_mode := false
@@ -220,6 +223,10 @@ func _build_pause_ui(panel: PanelContainer) -> void:
 		grid.add_child(c)
 	box.add_child(grid)
 
+	_scale_btn = Button.new()
+	_scale_btn.pressed.connect(_cycle_render_scale)
+	box.add_child(_scale_btn)
+
 	# Action buttons
 	var resume_btn := Button.new()
 	resume_btn.text = "Resume Game"
@@ -300,6 +307,30 @@ func _sync_settings_controls() -> void:
 	_volfog_check.set_pressed_no_signal(Settings.volumetric_fog_enabled)
 	_ssao_check.set_pressed_no_signal(Settings.ssao_enabled)
 	_msaa_check.set_pressed_no_signal(Settings.msaa_4x)
+	_update_scale_button_text()
+
+
+func _update_scale_button_text() -> void:
+	if _scale_btn == null:
+		return
+	if Settings.render_scale <= 0.01:
+		var eff := int(round(Settings.get_effective_render_scale(get_viewport().size) * 100.0))
+		_scale_btn.text = "3D Render Scale: Auto 1080p (Currently %d%% FSR)" % eff if eff < 99 else "3D Render Scale: Auto 1080p (100%)"
+	else:
+		_scale_btn.text = "3D Render Scale: %d%%" % int(round(Settings.render_scale * 100.0))
+
+
+func _cycle_render_scale() -> void:
+	var best_idx := 0
+	var best_diff := 99.0
+	for i in range(RENDER_SCALE_PRESETS.size()):
+		var diff := absf(Settings.render_scale - float(RENDER_SCALE_PRESETS[i]))
+		if diff < best_diff:
+			best_diff = diff
+			best_idx = i
+	Settings.render_scale = float(RENDER_SCALE_PRESETS[(best_idx + 1) % RENDER_SCALE_PRESETS.size()])
+	Settings.apply_and_save()
+	_update_scale_button_text()
 
 
 func _on_slider_changed(_val: float) -> void:

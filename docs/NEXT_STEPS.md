@@ -24,9 +24,13 @@ All items from the code-review polish pass, structural cleanup, WebGL 2 Mileston
 
 ---
 
-## Open playtest note — Mouse-look comfort on a large display
+## Playtest note — Mouse-look comfort on a large display (Root Cause Found!)
 
-Repeated runs felt good overall. Mouse turns on the large screen caused mild dizziness, while keyboard movement felt fine. The production-build browser smoke test verified Pointer Lock, relative mouse events, Escape, Resume, and pause on capture loss.
+Repeated runs felt good at 1080p, while maximizing the window on a large 4K/high-DPI screen caused mild dizziness. Adding the live FPS info overlay revealed the root cause: maximizing to 4K dropped both the Godot 4 and Three.js versions to **~20 FPS** on the Intel Arc 140T (4× the pixel count with 4× MSAA).
+
+**Fix applied to both engines:**
+- **Godot 4:** Auto 1080p 3D resolution scaling with built-in **AMD FSR** (`Settings.render_scale = 0.0` Auto mode, plus manual `50%`–`100%` presets in Pause & Settings), keeping the HUD native 4K while 3D stays at 60–80+ FPS.
+- **Three.js Web (WebGL 2 & WebGPU):** `computeEffectivePixelRatio()` caps the internal 3D drawing buffer height to `1080` physical pixels on startup and resize while keeping the HTML HUD native 4K (benchmarks using explicit `?dpr=` overrides remain unaffected).
 
 ### Browser mouse-look smoothing experiment
 

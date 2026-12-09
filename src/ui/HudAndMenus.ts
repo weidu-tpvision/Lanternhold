@@ -565,7 +565,7 @@ export class HudAndMenus {
     this.minimap.toggle();
   }
 
-  public recordFrameSample(rawDeltaMs: number): void {
+  public recordFrameSample(rawDeltaMs: number, renderWidth?: number, renderHeight?: number): void {
     if (rawDeltaMs <= 0 || rawDeltaMs > 500) return;
     this.frameSampleCount += 1;
     this.frameSamplesMs.push(rawDeltaMs);
@@ -582,11 +582,11 @@ export class HudAndMenus {
     const avgMs = sum / this.frameSamplesMs.length;
     const fps = avgMs > 0 ? Math.round(1000 / avgMs) : 0;
     const dpr = window.devicePixelRatio || 1;
-    const w = Math.round(window.innerWidth * dpr);
-    const h = Math.round(window.innerHeight * dpr);
+    const w = renderWidth ?? Math.round(window.innerWidth * dpr);
+    const h = renderHeight ?? Math.round(window.innerHeight * dpr);
     this.perfTextEl.textContent =
       `Lanternhold — Three.js (${this.rendererLabel})\n` +
-      `${w}×${h} (${dpr.toFixed(1)}×)  |  FPS: ${fps}  |  Avg: ${avgMs.toFixed(2)} ms\n` +
+      `3D ${w}×${h}  |  FPS: ${fps}  |  Avg: ${avgMs.toFixed(2)} ms\n` +
       '[F3] Toggle Info Overlay · [M] Minimap';
   }
 

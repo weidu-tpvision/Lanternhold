@@ -36,7 +36,11 @@ import {
   type RenderProfile,
 } from '../game/RenderBenchmark';
 import { RoomColorGradeState } from './ColorGradePass';
-import { BaseRenderPipeline, type RenderFrameParams } from './RenderPipeline';
+import {
+  BaseRenderPipeline,
+  computeEffectivePixelRatio,
+  type RenderFrameParams,
+} from './RenderPipeline';
 import { WebGPUFrameTimer } from './WebGPUFrameTimer';
 import { WEBGPU_LEVEL_EFFECTS } from './WebGPULevelEffects';
 import { OpaquePointLightNode } from './WebGPUPointLightShadowR174';
@@ -187,7 +191,7 @@ export class WebGPURenderPipeline extends BaseRenderPipeline {
     adapterLabel: string | null = null,
   ): Promise<WebGPURenderPipeline> {
     const profile = getWebGPURenderProfile(requestedProfile);
-    const pixelRatio = profile.pixelRatio ?? Math.min(window.devicePixelRatio, 2);
+    const pixelRatio = computeEffectivePixelRatio(window.innerHeight, profile.pixelRatio);
 
     const renderer = new WebGPURenderer({
       canvas,
@@ -246,6 +250,8 @@ export class WebGPURenderPipeline extends BaseRenderPipeline {
   }
 
   public override setSize(width: number, height: number): void {
+    this.pixelRatio = computeEffectivePixelRatio(height, this.profile.pixelRatio);
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height);
     this.resizeViewmodelTarget();
   }

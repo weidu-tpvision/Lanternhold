@@ -863,7 +863,11 @@ export class Game {
 
   private updateFrame(timestamp: number): number {
     const rawDeltaMs = timestamp - this.lastTimestamp;
-    this.ui.recordFrameSample?.(rawDeltaMs);
+    this.ui.recordFrameSample?.(
+      rawDeltaMs,
+      this.renderPipeline.canvas.width,
+      this.renderPipeline.canvas.height,
+    );
     const rawDt = rawDeltaMs / 1000;
     this.lastTimestamp = timestamp;
     const clampedDt = Math.min(Math.max(rawDt, 0), SIMULATION.maxFrameDeltaSeconds);

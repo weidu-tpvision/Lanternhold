@@ -62,7 +62,7 @@ func _ready() -> void:
 			enemies[0].pose_for_capture()
 
 	_build_combat_hud()
-	get_viewport().size_changed.connect(_layout_objective)
+	get_viewport().size_changed.connect(_on_viewport_resized)
 	perf_panel.resized.connect(_layout_objective)
 	_layout_objective()
 
@@ -245,6 +245,12 @@ func _build_combat_hud() -> void:
 	add_child(heat_panel)
 
 
+func _on_viewport_resized() -> void:
+	Settings.apply_to_environment(world_env, get_viewport(), _viewmodel_viewport)
+	_layout_objective()
+	_update_hud_text()
+
+
 func _layout_objective() -> void:
 	const TOP_MARGIN := 18.0
 	const PANEL_GAP := 12.0
@@ -378,9 +384,11 @@ func _update_hud_text() -> void:
 		avg_ms = total / float(_frame_times_ms.size())
 
 	var adapter := RenderingServer.get_video_adapter_name()
+	var scale_pct := int(round(vp.scaling_3d_scale * 100.0))
+	var scale_tag := "3D %d%% FSR" % scale_pct if scale_pct < 99 else "3D 100%"
 	status_label.text = (
 		"Lanternhold — Godot 4.7 Forward+ (Vulkan)\n"
-		+ "GPU: %s  |  %dx%d  |  Stars: %d\n" % [adapter, vp.size.x, vp.size.y, RunState.stars]
+		+ "GPU: %s  |  %dx%d (%s)  |  Stars: %d\n" % [adapter, vp.size.x, vp.size.y, scale_tag, RunState.stars]
 		+ "FPS: %d  |  Frame avg: %.2f ms\n" % [fps, avg_ms]
 		+ "[F1] SDFGI: %s   [F2] VolFog: %s   [F3] SSAO: %s   [F4] 4x MSAA: %s\n" % [
 			"ON" if env.sdfgi_enabled else "OFF",

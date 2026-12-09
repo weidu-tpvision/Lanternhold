@@ -109,6 +109,18 @@ export interface RenderPipeline {
  * Shared render pipeline logic (on-demand shadow culling, room GI probe, frame-time recording,
  * and benchmark reporting) extended by both WebGLRenderPipeline and WebGPURenderPipeline.
  */
+export const AUTO_MAX_RENDER_HEIGHT = 1080;
+
+export function computeEffectivePixelRatio(
+  cssHeight: number,
+  explicitPixelRatio?: number | null,
+): number {
+  if (explicitPixelRatio != null) return explicitPixelRatio;
+  const rawDpr = Math.min(window.devicePixelRatio || 1, 2);
+  const maxDprFor1080p = cssHeight > 0 ? AUTO_MAX_RENDER_HEIGHT / cssHeight : rawDpr;
+  return Math.max(0.5, Math.min(rawDpr, maxDprFor1080p));
+}
+
 export abstract class BaseRenderPipeline implements RenderPipeline {
   public abstract readonly activeBackend: ActiveRenderBackend;
   public abstract readonly envTexture: THREE.Texture;
@@ -120,7 +132,7 @@ export abstract class BaseRenderPipeline implements RenderPipeline {
   protected readonly indirectLight?: RoomIndirectLight;
   protected readonly frameTimeRecorder?: FrameTimeRecorder;
   protected readonly shadowRefreshes = { hub: 0, vault: 0 };
-  protected readonly pixelRatio: number;
+  protected pixelRatio: number;
 
   private readonly dirtyShadowLights = new Set<THREE.PointLight>();
   private readonly shadowFrustum = new THREE.Frustum();
@@ -136,7 +148,7 @@ export abstract class BaseRenderPipeline implements RenderPipeline {
   ) {
     this.canvas = canvas;
     this.fallbackReason = fallbackReason;
-    this.pixelRatio = profile.pixelRatio ?? Math.min(window.devicePixelRatio, 2);
+    this.pixelRatio = computeEffectivePixelRatio(window.innerHeight, profile.pixelRatio);
 
     if (enableBenchmark) {
       this.frameTimeRecorder = new FrameTimeRecorder(30, 1200);
@@ -412,6 +424,9 @@ export class WebGLRenderPipeline extends BaseRenderPipeline {
   }
 
   public override setSize(width: number, height: number): void {
+    this.pixelRatio = computeEffectivePixelRatio(height, this.profile.pixelRatio);
+    this.renderer.setPixelRatio(this.pixelRatio);
+    this.composer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height);
     this.composer.setSize(width, height);
   }

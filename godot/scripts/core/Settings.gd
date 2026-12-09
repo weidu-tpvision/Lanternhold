@@ -18,6 +18,7 @@ var sdfgi_enabled: bool = true
 var volumetric_fog_enabled: bool = true
 var ssao_enabled: bool = true
 var msaa_4x: bool = true
+var render_scale: float = 0.0 # 0.0 = Auto (1080p 3D cap with FSR), or explicit 0.5..1.0
 
 
 func _ready() -> void:
@@ -38,6 +39,9 @@ func load_settings() -> void:
 	volumetric_fog_enabled = bool(cfg.get_value("graphics", "volumetric_fog_enabled", true))
 	ssao_enabled = bool(cfg.get_value("graphics", "ssao_enabled", true))
 	msaa_4x = bool(cfg.get_value("graphics", "msaa_4x", true))
+	render_scale = float(cfg.get_value("graphics", "render_scale", 0.0))
+	if render_scale > 0.0:
+		render_scale = clampf(render_scale, 0.5, 1.0)
 
 
 func save_settings() -> void:
@@ -51,6 +55,7 @@ func save_settings() -> void:
 	cfg.set_value("graphics", "volumetric_fog_enabled", volumetric_fog_enabled)
 	cfg.set_value("graphics", "ssao_enabled", ssao_enabled)
 	cfg.set_value("graphics", "msaa_4x", msaa_4x)
+	cfg.set_value("graphics", "render_scale", render_scale)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -74,6 +79,12 @@ func apply_audio_volume() -> void:
 		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(volume))
 
 
+func get_effective_render_scale(viewport_size: Vector2i) -> float:
+	if render_scale <= 0.01:
+		return clampf(1080.0 / float(maxi(1, viewport_size.y)), 0.5, 1.0)
+	return clampf(render_scale, 0.5, 1.0)
+
+
 func apply_to_environment(world_env: WorldEnvironment, main_viewport: Viewport, viewmodel_viewport: SubViewport = null) -> void:
 	if world_env and world_env.environment:
 		world_env.environment.sdfgi_enabled = sdfgi_enabled
@@ -82,5 +93,8 @@ func apply_to_environment(world_env: WorldEnvironment, main_viewport: Viewport, 
 	var msaa_mode := Viewport.MSAA_4X if msaa_4x else Viewport.MSAA_DISABLED
 	if main_viewport:
 		main_viewport.msaa_3d = msaa_mode
+		var scale := get_effective_render_scale(main_viewport.size)
+		main_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+		main_viewport.scaling_3d_scale = scale
 	if viewmodel_viewport:
 		viewmodel_viewport.msaa_3d = msaa_mode
