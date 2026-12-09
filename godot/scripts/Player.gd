@@ -9,9 +9,10 @@ signal interact_requested
 signal interact_prompt_changed(prompt: String)
 
 @onready var camera: Camera3D = $Camera3D
-@onready var viewmodel_viewport: SubViewport = $ViewmodelLayer/SubViewportContainer/SubViewport
-@onready var viewmodel_cam: Camera3D = $ViewmodelLayer/SubViewportContainer/SubViewport/ViewmodelCamera
-@onready var rifle: Node3D = $ViewmodelLayer/SubViewportContainer/SubViewport/ViewmodelCamera/LanternRifle
+@onready var viewmodel_texture: TextureRect = $ViewmodelLayer/ViewmodelTexture
+@onready var viewmodel_viewport: SubViewport = $ViewmodelLayer/ViewmodelTexture/SubViewport
+@onready var viewmodel_cam: Camera3D = $ViewmodelLayer/ViewmodelTexture/SubViewport/ViewmodelCamera
+@onready var rifle: Node3D = $ViewmodelLayer/ViewmodelTexture/SubViewport/ViewmodelCamera/LanternRifle
 
 var health: float = Balance.PLAYER_MAX_HEALTH
 
@@ -31,6 +32,7 @@ func _ready() -> void:
 	_spawn_yaw = rotation.y
 	# Exclude layer 2 from main world camera so the rifle only renders in the no-clip SubViewport
 	camera.cull_mask = 0xFFFFF & ~(1 << 1)
+	viewmodel_texture.texture = viewmodel_viewport.get_texture()
 
 	Settings.settings_changed.connect(_apply_settings)
 	_apply_settings()
@@ -38,6 +40,11 @@ func _ready() -> void:
 	if not get_tree().paused:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	health_changed.emit(health, Balance.PLAYER_MAX_HEALTH)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_trigger_held = false
 
 
 func _apply_settings() -> void:

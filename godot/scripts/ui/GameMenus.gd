@@ -9,9 +9,13 @@ var _lost_panel: PanelContainer
 var _won_panel: PanelContainer
 var _minimap: Minimap
 
+var _play_btn: Button
+var _resume_btn: Button
 var _won_stats_label: Label
 var _lost_checkpoint_btn: Button
+var _lost_restart_btn: Button
 var _pause_checkpoint_btn: Button
+var _play_again_btn: Button
 
 var _fov_slider: HSlider
 var _fov_val: Label
@@ -48,6 +52,7 @@ func _ready() -> void:
 	if _capture_mode:
 		_in_title = false
 		_hide_all_menus()
+		get_tree().paused = false
 		return
 
 	_show_title()
@@ -127,11 +132,11 @@ func _build_title_ui(panel: PanelContainer) -> void:
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(sub)
 
-	var play_btn := Button.new()
-	play_btn.text = "Enter Lanternhold"
-	play_btn.custom_minimum_size.y = 42
-	play_btn.pressed.connect(_start_game)
-	box.add_child(play_btn)
+	_play_btn = Button.new()
+	_play_btn.text = "Enter Lanternhold"
+	_play_btn.custom_minimum_size.y = 42
+	_play_btn.pressed.connect(_start_game)
+	box.add_child(_play_btn)
 
 	var settings_btn := Button.new()
 	settings_btn.text = "Settings & Graphics"
@@ -228,11 +233,11 @@ func _build_pause_ui(panel: PanelContainer) -> void:
 	box.add_child(_scale_btn)
 
 	# Action buttons
-	var resume_btn := Button.new()
-	resume_btn.text = "Resume Game"
-	resume_btn.custom_minimum_size.y = 38
-	resume_btn.pressed.connect(_resume_game)
-	box.add_child(resume_btn)
+	_resume_btn = Button.new()
+	_resume_btn.text = "Resume Game"
+	_resume_btn.custom_minimum_size.y = 38
+	_resume_btn.pressed.connect(_resume_game)
+	box.add_child(_resume_btn)
 
 	_pause_checkpoint_btn = Button.new()
 	_pause_checkpoint_btn.text = "Retry from Vault Checkpoint"
@@ -265,11 +270,11 @@ func _build_lost_ui(panel: PanelContainer) -> void:
 	_lost_checkpoint_btn.pressed.connect(_retry_checkpoint)
 	box.add_child(_lost_checkpoint_btn)
 
-	var restart_btn := Button.new()
-	restart_btn.text = "Restart Full Run"
-	restart_btn.custom_minimum_size.y = 38
-	restart_btn.pressed.connect(_restart_full_run)
-	box.add_child(restart_btn)
+	_lost_restart_btn = Button.new()
+	_lost_restart_btn.text = "Restart Full Run"
+	_lost_restart_btn.custom_minimum_size.y = 38
+	_lost_restart_btn.pressed.connect(_restart_full_run)
+	box.add_child(_lost_restart_btn)
 
 
 func _build_won_ui(panel: PanelContainer) -> void:
@@ -281,11 +286,11 @@ func _build_won_ui(panel: PanelContainer) -> void:
 	_won_stats_label.add_theme_font_size_override("font_size", 16)
 	box.add_child(_won_stats_label)
 
-	var again_btn := Button.new()
-	again_btn.text = "Play Again"
-	again_btn.custom_minimum_size.y = 40
-	again_btn.pressed.connect(_restart_full_run)
-	box.add_child(again_btn)
+	_play_again_btn = Button.new()
+	_play_again_btn.text = "Play Again"
+	_play_again_btn.custom_minimum_size.y = 40
+	_play_again_btn.pressed.connect(_restart_full_run)
+	box.add_child(_play_again_btn)
 
 	var quit_btn := Button.new()
 	quit_btn.text = "Quit"
@@ -359,57 +364,54 @@ func _hide_all_menus() -> void:
 	_pause_panel.visible = false
 	_lost_panel.visible = false
 	_won_panel.visible = false
-	get_tree().paused = false
+
+
+func _show_menu(panel: PanelContainer, primary_button: Button) -> void:
+	_hide_all_menus()
+	_backdrop.visible = true
+	panel.visible = true
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	primary_button.grab_focus()
 
 
 func _show_title() -> void:
 	_in_title = true
-	_hide_all_menus()
-	_backdrop.visible = true
-	_title_panel.visible = true
-	get_tree().paused = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_show_menu(_title_panel, _play_btn)
 
 
 func _start_game() -> void:
 	_in_title = false
 	_hide_all_menus()
+	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func _open_pause_menu() -> void:
 	_sync_settings_controls()
-	_hide_all_menus()
-	_backdrop.visible = true
-	_pause_panel.visible = true
+	_resume_btn.text = "Back to Title" if _in_title else "Resume Game"
 	_pause_checkpoint_btn.visible = RunState.checkpoint_armed and not _in_title
-	get_tree().paused = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_show_menu(_pause_panel, _resume_btn)
 
 
 func _resume_game() -> void:
 	if _in_title:
 		_show_title()
 		return
-	_hide_all_menus()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_start_game()
 
 
 func _retry_checkpoint() -> void:
 	var root := get_parent()
 	if root and root.has_method("retry_from_checkpoint") and root.retry_from_checkpoint():
-		_in_title = false
-		_hide_all_menus()
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		_start_game()
 
 
 func _restart_full_run() -> void:
 	var players := get_tree().get_nodes_in_group("player")
 	if not players.is_empty() and players[0].has_method("reset_fight"):
 		players[0].reset_fight()
-	_in_title = false
-	_hide_all_menus()
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_start_game()
 
 
 func _format_time(sec: float) -> String:
@@ -423,16 +425,10 @@ func _on_phase_changed(new_phase: String) -> void:
 	if _capture_mode:
 		return
 	if new_phase == "lost":
-		_hide_all_menus()
-		_backdrop.visible = true
-		_lost_panel.visible = true
 		_lost_checkpoint_btn.visible = RunState.checkpoint_armed
-		get_tree().paused = true
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		var primary_button := _lost_checkpoint_btn if RunState.checkpoint_armed else _lost_restart_btn
+		_show_menu(_lost_panel, primary_button)
 	elif new_phase == "won":
-		_hide_all_menus()
-		_backdrop.visible = true
-		_won_panel.visible = true
 		var best_str := _format_time(RunState.best_time_seconds) if RunState.best_time_seconds >= 0.0 else "--:--"
 		_won_stats_label.text = (
 			"Clear Time: %s   (Best: %s)\n" % [_format_time(RunState.elapsed_seconds), best_str]
@@ -440,8 +436,7 @@ func _on_phase_changed(new_phase: String) -> void:
 			+ "Damage Taken: %d\n" % int(round(RunState.damage_taken_total))
 			+ "Guardian Weak-Point Hits: %d" % RunState.weak_point_hits
 		)
-		get_tree().paused = true
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_show_menu(_won_panel, _play_again_btn)
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -45,7 +45,7 @@ func _ready() -> void:
 	var players := get_tree().get_nodes_in_group("player")
 	if not players.is_empty():
 		_player = players[0]
-		_viewmodel_viewport = _player.get_node_or_null("ViewmodelLayer/SubViewportContainer/SubViewport")
+		_viewmodel_viewport = _player.get("viewmodel_viewport") as SubViewport
 		if _viewmodel_viewport:
 			_rifle = _viewmodel_viewport.get_node_or_null("ViewmodelCamera/LanternRifle")
 

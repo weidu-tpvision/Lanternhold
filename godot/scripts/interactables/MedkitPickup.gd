@@ -14,7 +14,6 @@ var _anim_time := 0.0
 func _ready() -> void:
 	add_to_group("medkits")
 	_build_medkit()
-	body_entered.connect(_on_body_entered)
 
 
 func _build_medkit() -> void:
@@ -70,13 +69,15 @@ func _process(delta: float) -> void:
 	_visual.position.y = 0.75 + sin(_anim_time * 3.0) * 0.1
 
 
-func _on_body_entered(body: Node3D) -> void:
-	if collected or not body.is_in_group("player"):
+func _physics_process(_delta: float) -> void:
+	if collected or not monitoring:
 		return
-	if body.has_method("heal") and bool(body.call("heal", Balance.MEDKIT_HEAL_AMOUNT)):
-		collected = true
-		visible = false
-		set_deferred("monitoring", false)
+	for body in get_overlapping_bodies():
+		if body.is_in_group("player") and body.has_method("heal") and body.heal(Balance.MEDKIT_HEAL_AMOUNT):
+			collected = true
+			visible = false
+			set_deferred("monitoring", false)
+			return
 
 
 func reset_pickup() -> void:

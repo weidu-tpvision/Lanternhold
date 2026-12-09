@@ -95,15 +95,14 @@ func apply_to_environment(world_env: WorldEnvironment, main_viewport: Viewport, 
 		world_env.environment.volumetric_fog_enabled = volumetric_fog_enabled
 		world_env.environment.ssao_enabled = ssao_enabled
 	var msaa_mode := Viewport.MSAA_4X if msaa_4x else Viewport.MSAA_DISABLED
-	var scale := 1.0
-	var scale_mode := Viewport.SCALING_3D_MODE_BILINEAR
 	if main_viewport:
+		var output_size: Vector2i = main_viewport.size
+		var scale := get_effective_render_scale(output_size)
 		main_viewport.msaa_3d = msaa_mode
-		scale = get_effective_render_scale(main_viewport.size)
-		scale_mode = Viewport.SCALING_3D_MODE_FSR if scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
-		main_viewport.scaling_3d_mode = scale_mode
+		main_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
 		main_viewport.scaling_3d_scale = scale
+		if viewmodel_viewport:
+			# Composite a smaller transparent texture over the full window.
+			viewmodel_viewport.size = Vector2i((Vector2(output_size) * scale).round()).max(Vector2i(2, 2))
 	if viewmodel_viewport:
 		viewmodel_viewport.msaa_3d = msaa_mode
-		viewmodel_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-		viewmodel_viewport.scaling_3d_scale = 1.0
