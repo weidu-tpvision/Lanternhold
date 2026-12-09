@@ -121,7 +121,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			_trigger_held = false
 		elif event.keycode == KEY_R:
-			reset_fight()
+			var parent := get_parent()
+			if not event.shift_pressed and RunState.checkpoint_armed and parent and parent.has_method("retry_from_checkpoint"):
+				parent.retry_from_checkpoint()
+			else:
+				reset_fight()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:

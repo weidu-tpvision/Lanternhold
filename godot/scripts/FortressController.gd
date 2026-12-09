@@ -1,9 +1,13 @@
 extends Node3D
 ## Orchestrates the full Lanternhold fortress run:
-## spawns gates, seal pedestals, medkits, and Mara's cell; reacts to RunState signals;
-## arms the Vault checkpoint and detects the Outdoor Courtyard victory trigger.
+## spawns all 8 enemies (Prowlers, Spitters, Vault Guardian), 5 gates, 2 seals,
+## 3 medkits, and Mara's cell; activates escape wave on rescue; arms/restores
+## the Vault checkpoint and detects the Outdoor Courtyard victory trigger.
+
+const ProwlerScene := preload("res://scenes/enemies/Prowler.tscn")
 
 var _gates: Dictionary = {}
+var _enemies_root: Node3D
 var _mara_cell: MaraCell
 var _player: CharacterBody3D
 var _victory_played := false
@@ -18,6 +22,7 @@ func _ready() -> void:
 	_spawn_seals()
 	_spawn_medkits()
 	_spawn_mara_cell()
+	_spawn_all_enemies()
 
 	RunState.encounter_cleared.connect(_on_encounter_cleared)
 	RunState.vault_opened.connect(_on_vault_opened)
@@ -25,30 +30,24 @@ func _ready() -> void:
 	RunState.exit_opened.connect(_on_exit_opened)
 	RunState.phase_changed.connect(_on_phase_changed)
 
-	# Defer run init one frame so all scene enemies are in the "enemies" group
 	call_deferred("_init_run_state")
 
 
 func _init_run_state() -> void:
-	var enc_map := {
-		"hub": [],
-		"cistern": [],
-		"forge": [],
-		"vault": [],
-		"escape": [],
-	}
-	for enemy in get_tree().get_nodes_in_group("enemies"):
-		var enc_id: String = str(enemy.get("encounter_id"))
-		var eid: String = str(enemy.get("enemy_id"))
-		if enc_map.has(enc_id) and not eid.is_empty():
-			enc_map[enc_id].append(eid)
-
-	RunState.reset_run(enc_map)
+	RunState.reset_run(LevelData.get_encounter_enemy_ids())
 	_victory_played = false
 	_sync_all_gates(true)
 
 
+func _clear_projectiles() -> void:
+	for proj in get_tree().get_nodes_in_group("projectiles"):
+		proj.queue_free()
+
+
 func reset_fortress() -> void:
+	_clear_projectiles()
+	RunState.reset_run(LevelData.get_encounter_enemy_ids())
+	_victory_played = false
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		if enemy.has_method("respawn"):
 			enemy.respawn()
@@ -57,7 +56,63 @@ func reset_fortress() -> void:
 			medkit.reset_pickup()
 	if _mara_cell:
 		_mara_cell.reset_cell()
-	_init_run_state()
+	_sync_all_gates(true)
+
+
+func retry_from_checkpoint() -> bool:
+	if not RunState.restore_vault_checkpoint():
+		return false
+	_clear_projectiles()
+	_victory_played = false
+	if _player and _player.has_method("reset_to"):
+		_player.reset_to(Vector3(0.0, 0.0, -11.8), 0.0)
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		var enc_id: String = str(enemy.get("encounter_id"))
+		if (enc_id == "vault" or enc_id == "escape") and enemy.has_method("respawn"):
+			enemy.respawn()
+	for medkit in get_tree().get_nodes_in_group("medkits"):
+		if not bool(medkit.get("pre_vault")) and medkit.has_method("reset_pickup"):
+			medkit.reset_pickup()
+	if _mara_cell:
+		_mara_cell.reset_cell()
+	_sync_all_gates(true)
+	return true
+
+
+func _spawn_all_enemies() -> void:
+	_enemies_root = get_node_or_null("Enemies")
+	if _enemies_root == null:
+		_enemies_root = Node3D.new()
+		_enemies_root.name = "Enemies"
+		add_child(_enemies_root)
+
+	for spec in LevelData.get_enemy_specs():
+		var kind: String = spec["kind"]
+		var enemy: CharacterBody3D = null
+		if kind == "prowler":
+			enemy = ProwlerScene.instantiate()
+		elif kind == "spitter":
+			enemy = Spitter.new()
+		elif kind == "guardian":
+			enemy = VaultGuardian.new()
+		if enemy == null:
+			continue
+
+		enemy.name = str(spec["id"]).capitalize().replace("-", "_")
+		enemy.position = spec["pos"]
+		enemy.set("enemy_id", spec["id"])
+		enemy.set("encounter_id", spec["encounter_id"])
+		if spec.has("zone"):
+			enemy.set("zone_bounds", spec["zone"])
+		if spec.has("spawn_on_escape"):
+			enemy.set("spawn_on_escape", bool(spec["spawn_on_escape"]))
+		if spec.has("patrol_points"):
+			var pts: Array[Vector3] = []
+			for p in spec["patrol_points"]:
+				pts.append(p)
+			enemy.set("patrol_points", pts)
+
+		_enemies_root.add_child(enemy)
 
 
 func _spawn_gates() -> void:
@@ -142,6 +197,10 @@ func _on_vault_opened() -> void:
 
 func _on_mara_freed() -> void:
 	(_gates["service"] as DoorGate).set_open(true)
+	# Activate the 2 escape-wave enemies (Service Spitter + Hub Prowler)
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if str(enemy.get("encounter_id")) == "escape" and enemy.has_method("activate_from_dormant"):
+			enemy.activate_from_dormant()
 	if RunState.exit_open():
 		(_gates["exit"] as DoorGate).set_open(true)
 

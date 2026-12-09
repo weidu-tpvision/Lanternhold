@@ -6,12 +6,14 @@ signal damaged(remaining_hp: float, max_hp: float)
 signal defeated(enemy_id: String)
 signal melee_hit_player(damage: float)
 
-enum State { PATROL, CHASE, WINDUP, RECOVERY, DEFEATED }
+enum State { DORMANT, PATROL, CHASE, WINDUP, RECOVERY, DEFEATED }
 
 const MELEE_CHECK_HEIGHT := 1.15
 
 @export var enemy_id := "hub-p1"
 @export var encounter_id := "hub"
+@export var zone_bounds: Dictionary = {}
+@export var spawn_on_escape := false
 @export var patrol_points: Array[Vector3] = [
 	Vector3(0.0, 0.0, 0.5),
 	Vector3(-2.4, 0.0, -1.6),
@@ -43,6 +45,22 @@ func _ready() -> void:
 	add_to_group("enemies")
 	_spawn_pos = global_position
 	_build_mesh()
+	if spawn_on_escape:
+		set_dormant()
+
+
+func set_dormant() -> void:
+	state = State.DORMANT
+	visible = false
+	col_shape.set_deferred("disabled", true)
+	velocity = Vector3.ZERO
+
+
+func activate_from_dormant() -> void:
+	if state != State.DORMANT:
+		return
+	respawn()
+	SoundSynth.play_sfx_3d("windup", global_position + Vector3.UP)
 
 
 func pose_for_capture() -> void:
@@ -57,13 +75,14 @@ func respawn() -> void:
 	rotation = Vector3.ZERO
 	velocity = Vector3.ZERO
 	health = Balance.PROWLER_MAX_HEALTH
-	state = State.PATROL
+	state = State.DORMANT if spawn_on_escape and not RunState.mara_freed else State.PATROL
 	_state_timer = 0.0
 	_hit_flash_timer = 0.0
 	_defeat_timer = 0.0
 	_patrol_idx = 0
-	visible = true
-	col_shape.disabled = false
+	var active := state != State.DORMANT
+	visible = active
+	col_shape.set_deferred("disabled", not active)
 	_visual_root.position = Vector3.ZERO
 	_visual_root.rotation = Vector3.ZERO
 	_visual_root.scale = Vector3.ONE
@@ -73,7 +92,7 @@ func respawn() -> void:
 
 
 func apply_damage(amount: float) -> void:
-	if state == State.DEFEATED:
+	if state == State.DEFEATED or state == State.DORMANT:
 		return
 	health = maxf(0.0, health - amount)
 	_hit_flash_timer = 0.12
@@ -105,7 +124,22 @@ func _get_player() -> CharacterBody3D:
 	return _player
 
 
+func _is_player_in_detect_zone(player_pos: Vector3) -> bool:
+	if zone_bounds.is_empty():
+		return true
+	var pad := 3.0
+	return (
+		player_pos.x >= float(zone_bounds["min_x"]) - pad
+		and player_pos.x <= float(zone_bounds["max_x"]) + pad
+		and player_pos.z >= float(zone_bounds["min_z"]) - pad
+		and player_pos.z <= float(zone_bounds["max_z"]) + pad
+	)
+
+
 func _physics_process(delta: float) -> void:
+	if state == State.DORMANT:
+		return
+
 	if state == State.DEFEATED:
 		_defeat_timer += delta
 		var progress := clampf(_defeat_timer / Balance.ENEMY_DEFEAT_FLIP_SECONDS, 0.0, 1.0)
@@ -135,7 +169,7 @@ func _physics_process(delta: float) -> void:
 	match state:
 		State.PATROL:
 			_arms_group.rotation_degrees.x = lerpf(_arms_group.rotation_degrees.x, sin(_anim_time * 4.5) * 18.0, minf(1.0, delta * 10.0))
-			if player_alive and dist_to_player <= Balance.PROWLER_DETECT_RANGE:
+			if player_alive and dist_to_player <= Balance.PROWLER_DETECT_RANGE and _is_player_in_detect_zone(player.global_position):
 				state = State.CHASE
 				_path_timer = 0.0
 			elif not patrol_points.is_empty():

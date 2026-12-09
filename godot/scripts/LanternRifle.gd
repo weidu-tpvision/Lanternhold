@@ -136,7 +136,13 @@ func _fire_shot(cam: Camera3D, world_root: Node3D, hold_tracer := false) -> void
 	if not hit.is_empty():
 		hit_point = hit["position"]
 		var collider: Object = hit["collider"]
-		if collider and collider.has_method("apply_damage"):
+		if collider is Node and (collider as Node).has_meta("guardian_weak_point"):
+			var guardian: Node = (collider as Node).get_meta("guardian_weak_point")
+			if guardian and guardian.has_method("apply_weak_point_damage"):
+				guardian.apply_weak_point_damage(Balance.RIFLE_DAMAGE)
+				hit_enemy = true
+				SoundSynth.play_sfx("weak_hit")
+		elif collider and collider.has_method("apply_damage"):
 			collider.apply_damage(Balance.RIFLE_DAMAGE)
 			hit_enemy = true
 			SoundSynth.play_sfx("hit")
