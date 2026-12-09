@@ -33,9 +33,11 @@ var _hit_tick: Label
 var _damage_flash: ColorRect
 var _hit_tick_timer := 0.0
 var _damage_flash_alpha := 0.0
+var _last_vp_size := Vector2i.ZERO
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture="):
 			_capture_path = arg.substr("--capture=".length())
@@ -337,6 +339,13 @@ func _process(delta: float) -> void:
 		if _damage_flash:
 			_damage_flash.color.a = _damage_flash_alpha
 
+	var vp := get_viewport()
+	if vp and vp.size != _last_vp_size:
+		_last_vp_size = vp.size
+		Settings.apply_to_environment(world_env, vp, _viewmodel_viewport)
+		_layout_objective()
+		_update_hud_text()
+
 	if _frame_count % 10 == 0:
 		_update_hud_text()
 	_update_boss_bar()
@@ -384,12 +393,19 @@ func _update_hud_text() -> void:
 		avg_ms = total / float(_frame_times_ms.size())
 
 	var adapter := RenderingServer.get_video_adapter_name()
-	var scale_pct := int(round(vp.scaling_3d_scale * 100.0))
-	var scale_tag := "3D %d%% FSR" % scale_pct if scale_pct < 99 else "3D 100%"
+	var s := vp.scaling_3d_scale
+	var r_w := int(round(float(vp.size.x) * s))
+	var r_h := int(round(float(vp.size.y) * s))
+	var scale_pct := int(round(s * 100.0))
+	var res_line := (
+		"Win %dx%d → 3D %dx%d (%d%% FSR)" % [vp.size.x, vp.size.y, r_w, r_h, scale_pct]
+		if scale_pct < 99
+		else "3D %dx%d (100%%)" % [vp.size.x, vp.size.y]
+	)
 	status_label.text = (
 		"Lanternhold — Godot 4.7 Forward+ (Vulkan)\n"
-		+ "GPU: %s  |  %dx%d (%s)  |  Stars: %d\n" % [adapter, vp.size.x, vp.size.y, scale_tag, RunState.stars]
-		+ "FPS: %d  |  Frame avg: %.2f ms\n" % [fps, avg_ms]
+		+ "GPU: %s  |  Stars: %d\n" % [adapter, RunState.stars]
+		+ "%s  |  FPS: %d  |  Avg: %.2f ms\n" % [res_line, fps, avg_ms]
 		+ "[F1] SDFGI: %s   [F2] VolFog: %s   [F3] SSAO: %s   [F4] 4x MSAA: %s\n" % [
 			"ON" if env.sdfgi_enabled else "OFF",
 			"ON" if env.volumetric_fog_enabled else "OFF",

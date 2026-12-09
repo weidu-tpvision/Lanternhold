@@ -81,7 +81,11 @@ func apply_audio_volume() -> void:
 
 func get_effective_render_scale(viewport_size: Vector2i) -> float:
 	if render_scale <= 0.01:
-		return clampf(1080.0 / float(maxi(1, viewport_size.y)), 0.5, 1.0)
+		var w := float(maxi(1, viewport_size.x))
+		var h := float(maxi(1, viewport_size.y))
+		var scale_by_height := 1080.0 / h
+		var scale_by_pixels := sqrt((1920.0 * 1080.0) / (w * h))
+		return clampf(minf(scale_by_height, scale_by_pixels), 0.5, 1.0)
 	return clampf(render_scale, 0.5, 1.0)
 
 
@@ -91,10 +95,15 @@ func apply_to_environment(world_env: WorldEnvironment, main_viewport: Viewport, 
 		world_env.environment.volumetric_fog_enabled = volumetric_fog_enabled
 		world_env.environment.ssao_enabled = ssao_enabled
 	var msaa_mode := Viewport.MSAA_4X if msaa_4x else Viewport.MSAA_DISABLED
+	var scale := 1.0
+	var scale_mode := Viewport.SCALING_3D_MODE_BILINEAR
 	if main_viewport:
 		main_viewport.msaa_3d = msaa_mode
-		var scale := get_effective_render_scale(main_viewport.size)
-		main_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+		scale = get_effective_render_scale(main_viewport.size)
+		scale_mode = Viewport.SCALING_3D_MODE_FSR if scale < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+		main_viewport.scaling_3d_mode = scale_mode
 		main_viewport.scaling_3d_scale = scale
 	if viewmodel_viewport:
 		viewmodel_viewport.msaa_3d = msaa_mode
+		viewmodel_viewport.scaling_3d_mode = scale_mode
+		viewmodel_viewport.scaling_3d_scale = scale
