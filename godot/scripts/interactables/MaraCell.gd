@@ -34,21 +34,99 @@ func _build_cell_and_mara() -> void:
 	iron_mat.roughness = 0.45
 	iron_mat.metallic = 0.72
 
-	# Sliding front cell bars
+	var stone_mat := StandardMaterial3D.new()
+	stone_mat.albedo_color = Color("#5d5678")
+	stone_mat.roughness = 0.85
+	stone_mat.metallic = 0.08
+
+	# Stone dais base
+	var base := MeshInstance3D.new()
+	var base_box := BoxMesh.new()
+	base_box.size = Vector3(2.85, 0.16, 2.25)
+	base.mesh = base_box
+	base.material_override = stone_mat
+	base.position = Vector3(0.0, 0.08, 0.0)
+	add_child(base)
+
+	# 4 corner posts + top iron frame
+	for cx in [-1.28, 1.28]:
+		for cz in [-0.98, 0.98]:
+			var post := MeshInstance3D.new()
+			var pm := BoxMesh.new()
+			pm.size = Vector3(0.14, 3.05, 0.14)
+			post.mesh = pm
+			post.material_override = iron_mat
+			post.position = Vector3(cx, 1.56, cz)
+			add_child(post)
+
+	for fz in [-0.98, 0.98]:
+		var rail_x := MeshInstance3D.new()
+		var rxb := BoxMesh.new()
+		rxb.size = Vector3(2.7, 0.14, 0.14)
+		rail_x.mesh = rxb
+		rail_x.material_override = iron_mat
+		rail_x.position = Vector3(0.0, 3.04, fz)
+		add_child(rail_x)
+	for fx in [-1.28, 1.28]:
+		var rail_z := MeshInstance3D.new()
+		var rzb := BoxMesh.new()
+		rzb.size = Vector3(0.14, 0.14, 2.1)
+		rail_z.mesh = rzb
+		rail_z.material_override = iron_mat
+		rail_z.position = Vector3(fx, 3.04, 0.0)
+		add_child(rail_z)
+
+	# Stationary back bars (z = -0.98) and side bars (x = ±1.28)
+	for i in range(5):
+		var bx := -0.84 + float(i) * 0.42
+		var b_bar := MeshInstance3D.new()
+		var bc := CylinderMesh.new()
+		bc.top_radius = 0.045
+		bc.bottom_radius = 0.045
+		bc.height = 2.92
+		bc.radial_segments = 6
+		b_bar.mesh = bc
+		b_bar.material_override = iron_mat
+		b_bar.position = Vector3(bx, 1.56, -0.98)
+		add_child(b_bar)
+
+	for sx in [-1.28, 1.28]:
+		for i in range(3):
+			var bz := -0.48 + float(i) * 0.48
+			var s_bar := MeshInstance3D.new()
+			var sc := CylinderMesh.new()
+			sc.top_radius = 0.045
+			sc.bottom_radius = 0.045
+			sc.height = 2.92
+			sc.radial_segments = 6
+			s_bar.mesh = sc
+			s_bar.material_override = iron_mat
+			s_bar.position = Vector3(sx, 1.56, bz)
+			add_child(s_bar)
+
+	# Sliding front cell gate bars (z = +0.98)
 	_bars_root = Node3D.new()
 	add_child(_bars_root)
-	for i in range(6):
-		var bx := -1.2 + float(i) * 0.48
+	for i in range(5):
+		var bx := -0.84 + float(i) * 0.42
 		var bar := MeshInstance3D.new()
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 0.05
 		cyl.bottom_radius = 0.05
-		cyl.height = 3.0
+		cyl.height = 2.92
 		cyl.radial_segments = 6
 		bar.mesh = cyl
 		bar.material_override = iron_mat
-		bar.position = Vector3(bx, 1.5, 1.0)
+		bar.position = Vector3(bx, 1.56, 0.98)
 		_bars_root.add_child(bar)
+
+	var cross_bar := MeshInstance3D.new()
+	var cb := BoxMesh.new()
+	cb.size = Vector3(2.42, 0.10, 0.10)
+	cross_bar.mesh = cb
+	cross_bar.material_override = iron_mat
+	cross_bar.position = Vector3(0.0, 1.52, 0.98)
+	_bars_root.add_child(cross_bar)
 
 	# Stylized Princess Mara figure (royal gold & teal cloak + glowing lantern)
 	_mara_root = Node3D.new()

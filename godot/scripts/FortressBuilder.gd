@@ -387,29 +387,44 @@ func _build_courtyard_features() -> void:
 	add_child(root)
 
 	# Stylized storybook pine silhouettes framing the outdoor victory courtyard
+	# Inner courtyard walls are at z = ±2.5 and x = -22.0; keep inner trees cleanly clear of walls
 	var trunk_mat := _make_mat(Color("#5e412c"), 0.9, 0.02)
 	var foliage_mat := _make_mat(Color("#3b6e4c"), 0.85, 0.02)
-	for pos in [Vector3(-21.2, 0.0, -2.1), Vector3(-21.2, 0.0, 2.1), Vector3(-18.2, 0.0, -2.2), Vector3(-18.2, 0.0, 2.2)]:
+	var tree_specs := [
+		# Two compact inner courtyard pines (radius 0.64 -> clear of z=±2.5 and x=-22.0)
+		{"pos": Vector3(-17.8, 0.0, -1.68), "r": 0.64, "h": 2.1},
+		{"pos": Vector3(-18.6, 0.0, 1.68), "r": 0.64, "h": 2.1},
+		# Taller scenic backdrop pines outside the low courtyard parapet walls
+		{"pos": Vector3(-24.4, 0.0, -2.6), "r": 1.15, "h": 3.4},
+		{"pos": Vector3(-24.4, 0.0, 2.6), "r": 1.15, "h": 3.4},
+		{"pos": Vector3(-20.2, 0.0, -4.8), "r": 1.05, "h": 3.1},
+		{"pos": Vector3(-20.2, 0.0, 4.8), "r": 1.05, "h": 3.1},
+	]
+	for t in tree_specs:
+		var pos: Vector3 = t["pos"]
+		var r: float = t["r"]
+		var h: float = t["h"]
+
 		var trunk := MeshInstance3D.new()
 		var tc := CylinderMesh.new()
-		tc.top_radius = 0.14
-		tc.bottom_radius = 0.2
-		tc.height = 1.4
+		tc.top_radius = 0.13
+		tc.bottom_radius = 0.19
+		tc.height = 1.3
 		tc.radial_segments = 6
 		trunk.mesh = tc
 		trunk.material_override = trunk_mat
-		trunk.position = pos + Vector3(0.0, 0.7, 0.0)
+		trunk.position = pos + Vector3(0.0, 0.65, 0.0)
 		root.add_child(trunk)
 
 		var crown := MeshInstance3D.new()
 		var cc := CylinderMesh.new()
-		cc.top_radius = 0.05
-		cc.bottom_radius = 0.95
-		cc.height = 2.4
+		cc.top_radius = 0.04
+		cc.bottom_radius = r
+		cc.height = h
 		cc.radial_segments = 6
 		crown.mesh = cc
 		crown.material_override = foliage_mat
-		crown.position = pos + Vector3(0.0, 2.4, 0.0)
+		crown.position = pos + Vector3(0.0, 1.2 + h * 0.5, 0.0)
 		root.add_child(crown)
 
 
