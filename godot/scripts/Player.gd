@@ -6,6 +6,7 @@ signal health_changed(hp: float, max_hp: float)
 signal damage_taken(amount: float)
 signal died
 signal interact_requested
+signal interact_prompt_changed(prompt: String)
 
 @onready var camera: Camera3D = $Camera3D
 @onready var viewmodel_viewport: SubViewport = $ViewmodelLayer/SubViewportContainer/SubViewport
@@ -19,6 +20,8 @@ var _capture_mode := false
 var _trigger_held := false
 var _spawn_pos := Vector3.ZERO
 var _spawn_yaw := 0.0
+var _focused_interactable: Node = null
+var _last_interact_prompt := ""
 
 
 func _ready() -> void:
@@ -93,6 +96,10 @@ func reset_to(pos: Vector3, yaw := 0.0) -> void:
 
 func reset_fight() -> void:
 	reset_to(_spawn_pos, _spawn_yaw)
+	var parent := get_parent()
+	if parent and parent.has_method("reset_fortress"):
+		parent.reset_fortress()
+		return
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		if enemy.has_method("respawn"):
 			enemy.respawn()
@@ -126,6 +133,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed("interact"):
 		interact_requested.emit()
+		if _focused_interactable and is_instance_valid(_focused_interactable) and _focused_interactable.has_method("interact"):
+			_focused_interactable.interact()
+			_update_interact_focus()
 
 
 func _physics_process(delta: float) -> void:
@@ -179,3 +189,39 @@ func _physics_process(delta: float) -> void:
 	var fire_input := _trigger_held or fire_action
 	if rifle and rifle.has_method("step_weapon"):
 		rifle.step_weapon(delta, Vector2(velocity.x, velocity.z).length(), fire_input, camera, get_parent())
+
+	_update_interact_focus()
+
+
+func _update_interact_focus() -> void:
+	var best_node: Node = null
+	var best_score := -1.0
+	var cam_pos := camera.global_position
+	var cam_fwd := -camera.global_transform.basis.z
+
+	for node in get_tree().get_nodes_in_group("interactables"):
+		if not (node is Node3D) or not node.has_method("get_interact_prompt"):
+			continue
+		var prompt: String = str(node.call("get_interact_prompt"))
+		if prompt.is_empty():
+			continue
+		var target_pos := (node as Node3D).global_position + Vector3(0.0, 1.3, 0.0)
+		var to_target := target_pos - cam_pos
+		var dist := to_target.length()
+		if dist > Balance.INTERACT_MAX_RANGE or dist < 0.01:
+			continue
+		var facing := cam_fwd.dot(to_target / dist)
+		if facing < 0.45:
+			continue
+		var score := facing - (dist / Balance.INTERACT_MAX_RANGE) * 0.35
+		if score > best_score:
+			best_score = score
+			best_node = node
+
+	_focused_interactable = best_node
+	var next_prompt := ""
+	if best_node and best_node.has_method("get_interact_prompt"):
+		next_prompt = str(best_node.call("get_interact_prompt"))
+	if next_prompt != _last_interact_prompt:
+		_last_interact_prompt = next_prompt
+		interact_prompt_changed.emit(next_prompt)

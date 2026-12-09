@@ -1,5 +1,6 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
+[ext_resource type="Script" path="res://scripts/FortressController.gd" id="0_controller"]
 [ext_resource type="Script" path="res://scripts/FortressBuilder.gd" id="1_fortress"]
 [ext_resource type="Script" path="res://scripts/PerfHud.gd" id="2_hud"]
 [ext_resource type="PackedScene" path="res://scenes/Player.tscn" id="3_player"]
@@ -44,6 +45,7 @@ agent_radius = 0.5
 agent_max_climb = 0.25
 
 [node name="Fortress" type="Node3D"]
+script = ExtResource("0_controller")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_fortress")

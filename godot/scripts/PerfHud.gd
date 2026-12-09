@@ -20,6 +20,8 @@ const MEASURE_FRAMES := 120
 
 var _objective_panel: PanelContainer
 var _objective_label: Label
+var _interact_panel: PanelContainer
+var _interact_label: Label
 var _health_bar: ProgressBar
 var _health_label: Label
 var _heat_bar: ProgressBar
@@ -66,6 +68,8 @@ func _ready() -> void:
 			_player.health_changed.connect(_on_health_changed)
 		if _player.has_signal("damage_taken"):
 			_player.damage_taken.connect(_on_damage_taken)
+		if _player.has_signal("interact_prompt_changed"):
+			_player.interact_prompt_changed.connect(_on_interact_prompt_changed)
 	if _rifle and _rifle.has_signal("fired"):
 		_rifle.fired.connect(_on_rifle_fired)
 	if _rifle and _rifle.has_signal("heat_changed"):
@@ -136,6 +140,26 @@ func _build_combat_hud() -> void:
 	_hit_tick.visible = false
 	add_child(_hit_tick)
 
+	# Bottom-center Interact Prompt pill ([E] Activate Seal / Free Princess Mara)
+	_interact_panel = PanelContainer.new()
+	_interact_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_interact_panel.offset_left = -210.0
+	_interact_panel.offset_right = 210.0
+	_interact_panel.offset_top = -132.0
+	_interact_panel.offset_bottom = -94.0
+	_interact_panel.visible = false
+	var int_margin := MarginContainer.new()
+	int_margin.add_theme_constant_override("margin_left", 14)
+	int_margin.add_theme_constant_override("margin_right", 14)
+	int_margin.add_theme_constant_override("margin_top", 6)
+	int_margin.add_theme_constant_override("margin_bottom", 6)
+	_interact_label = Label.new()
+	_interact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_interact_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62, 1.0))
+	int_margin.add_child(_interact_label)
+	_interact_panel.add_child(int_margin)
+	add_child(_interact_panel)
+
 	# Bottom-left Health panel
 	var hp_panel := PanelContainer.new()
 	hp_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -203,6 +227,12 @@ func _layout_objective() -> void:
 func _on_objective_changed(text: String) -> void:
 	if _objective_label:
 		_objective_label.text = text
+
+
+func _on_interact_prompt_changed(prompt: String) -> void:
+	if _interact_panel and _interact_label:
+		_interact_label.text = prompt
+		_interact_panel.visible = not prompt.is_empty()
 
 
 func _on_health_changed(hp: float, max_hp: float) -> void:
