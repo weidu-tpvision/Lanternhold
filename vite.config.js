@@ -4,6 +4,11 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   base: './',
   cacheDir: '.vite',
+  server: {
+    watch: {
+      ignored: ['**/godot/**'],
+    },
+  },
   build: {
     outDir: 'dist',
     sourcemap: true,
