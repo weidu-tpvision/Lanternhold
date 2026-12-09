@@ -63,6 +63,8 @@ export class HudAndMenus {
   private readonly starToastEl: HTMLDivElement;
   private readonly eventToastEl: HTMLDivElement;
   private readonly interactPromptEl: HTMLDivElement;
+  private readonly perfOverlayEl: HTMLDivElement;
+  private readonly perfTextEl: HTMLDivElement;
   private readonly pauseCheckpointBtn: HTMLButtonElement;
   private readonly lostCheckpointBtn: HTMLButtonElement;
   private readonly lostRestartBtn: HTMLButtonElement;
@@ -85,6 +87,9 @@ export class HudAndMenus {
   private lastObjective = '';
   private lastInteractPrompt: string | null | undefined = undefined;
   private lastInteractLocked: boolean | null = null;
+  private readonly rendererLabel: string;
+  private readonly frameSamplesMs: number[] = [];
+  private frameSampleCount = 0;
 
   constructor(
     root: HTMLElement,
@@ -97,6 +102,16 @@ export class HudAndMenus {
     this.callbacks = callbacks;
 
     this.root.innerHTML = '';
+
+    this.rendererLabel = rendererInfo
+      ? rendererInfo.active === 'webgpu'
+        ? rendererInfo.adapterLabel
+          ? `WebGPU · ${rendererInfo.adapterLabel}`
+          : 'WebGPU'
+        : rendererInfo.fallbackReason
+          ? 'WebGL 2 (fallback)'
+          : 'WebGL 2'
+      : 'WebGL 2';
 
     if (rendererInfo) {
       const badge = document.createElement('div');
@@ -124,6 +139,26 @@ export class HudAndMenus {
     this.pointerLockNotice.className = 'pointer-lock-notice hidden';
     this.pointerLockNotice.setAttribute('role', 'status');
     this.root.appendChild(this.pointerLockNotice);
+
+    // Live performance & info overlay (toggled with F3)
+    this.perfOverlayEl = document.createElement('div');
+    this.perfOverlayEl.className = 'perf-overlay';
+    this.perfTextEl = document.createElement('div');
+    this.perfTextEl.className = 'perf-overlay-text';
+    this.perfTextEl.textContent = `Lanternhold — Three.js (${this.rendererLabel})\nFPS: --  |  Frame avg: -- ms\n[F3] Toggle Info Overlay`;
+    this.perfOverlayEl.appendChild(this.perfTextEl);
+    this.root.appendChild(this.perfOverlayEl);
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.code === 'F3' && !e.repeat) {
+          e.preventDefault();
+          this.perfOverlayEl.classList.toggle('hidden');
+        }
+      },
+      { signal: this.eventsAbort.signal },
+    );
 
     // 0. Translucent red damage flash layer (capped opacity)
     this.damageFlashEl = document.createElement('div');
@@ -528,6 +563,31 @@ export class HudAndMenus {
 
   public toggleMinimap(): void {
     this.minimap.toggle();
+  }
+
+  public recordFrameSample(rawDeltaMs: number): void {
+    if (rawDeltaMs <= 0 || rawDeltaMs > 500) return;
+    this.frameSampleCount += 1;
+    this.frameSamplesMs.push(rawDeltaMs);
+    if (this.frameSamplesMs.length > 60) {
+      this.frameSamplesMs.shift();
+    }
+    if (this.frameSampleCount % 10 !== 0 || this.perfOverlayEl.classList.contains('hidden')) {
+      return;
+    }
+    let sum = 0;
+    for (let i = 0; i < this.frameSamplesMs.length; i += 1) {
+      sum += this.frameSamplesMs[i];
+    }
+    const avgMs = sum / this.frameSamplesMs.length;
+    const fps = avgMs > 0 ? Math.round(1000 / avgMs) : 0;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(window.innerWidth * dpr);
+    const h = Math.round(window.innerHeight * dpr);
+    this.perfTextEl.textContent =
+      `Lanternhold — Three.js (${this.rendererLabel})\n` +
+      `${w}×${h} (${dpr.toFixed(1)}×)  |  FPS: ${fps}  |  Avg: ${avgMs.toFixed(2)} ms\n` +
+      '[F3] Toggle Info Overlay · [M] Minimap';
   }
 
   public updateMinimap(data: MinimapData): void {

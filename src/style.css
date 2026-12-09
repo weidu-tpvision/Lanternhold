@@ -645,3 +645,22 @@ kbd {
   background: #f5b942;
   box-shadow: 0 0 6px #f5b942;
 }
+
+.perf-overlay {
+  position: fixed;
+  top: 64px;
+  right: 18px;
+  z-index: 28;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(16, 20, 30, 0.78);
+  border: 1px solid rgba(255, 198, 109, 0.28);
+  color: rgba(238, 243, 252, 0.92);
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
