@@ -1,8 +1,10 @@
 # Lanternhold — Godot 4 Edition
 
-A complete, standalone Godot 4.7 implementation of **Lanternhold** powered by **Vulkan Forward+**, 3D physics, baked full-fortress 3D navigation, custom spatial shaders, GPU particles, 3D spatialized audio, and gamepad support. It lives alongside the [Three.js browser version](../README.md).
+A complete, standalone Godot 4.7 implementation of **Lanternhold** powered by **Vulkan Forward+**, 3D physics, baked full-fortress 3D navigation, custom spatial shaders, GPU particles, 3D spatialized audio, and gamepad support. [Three.js browser edition](../web/README.md)
 
 ## Play or Open in the Godot 4 Editor
+
+Run the following commands from the repository root.
 
 **Run the exported Windows standalone build (no Godot install needed):**
 
@@ -13,13 +15,13 @@ A complete, standalone Godot 4.7 implementation of **Lanternhold** powered by **
 **Run directly from the Godot 4 CLI:**
 
 ```powershell
-& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot
+godot --path godot
 ```
 
 **Open in the Godot 4 Editor:**
 
 ```powershell
-& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot -e
+godot --path godot --editor
 ```
 
 ## Export Standalone Windows `.exe`
@@ -27,8 +29,11 @@ A complete, standalone Godot 4.7 implementation of **Lanternhold** powered by **
 With the Godot 4.7.2 export templates installed, build a single-file `godot/builds/windows/Lanternhold.exe` (with `.pck` embedded):
 
 ```powershell
-& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot_console.exe" --headless --path godot --export-release "Windows Desktop" builds/windows/Lanternhold.exe
+New-Item -ItemType Directory -Force godot/builds/windows | Out-Null
+godot --headless --path godot --export-release "Windows Desktop" builds/windows/Lanternhold.exe
 ```
+
+CI checks the headless import, startup, and gameplay using [the Godot smoke test](tests/smoke.gd).
 
 ## Controls (Keyboard + Mouse & Gamepad)
 

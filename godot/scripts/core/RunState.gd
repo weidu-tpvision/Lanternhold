@@ -1,7 +1,7 @@
 extends Node
 ## Autoload singleton managing run progression, encounters, seals, Vault checkpoint
 ## snapshot/restore, combat stats, and saved personal-best clear time.
-## Ported from src/game/RunState.ts and src/game/Encounter.ts with Godot signals.
+## Ported from web/src/game/RunState.ts and web/src/game/Encounter.ts with Godot signals.
 
 signal phase_changed(new_phase: String)
 signal objective_changed(text: String)

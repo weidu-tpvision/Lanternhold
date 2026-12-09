@@ -1,7 +1,7 @@
 class_name LevelData
 extends RefCounted
 ## Static fortress layout, room colors, enemy spawns, medkits, and Mara's escape route
-## ported from src/level/LanternholdData.ts.
+## ported from web/src/level/LanternholdData.ts.
 
 const WALL_H := 4.6
 

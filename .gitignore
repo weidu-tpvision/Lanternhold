@@ -1,7 +1,9 @@
-node_modules/
-.vite/
-dist/
 .DS_Store
 *.log
-benchmark-results/
+
+# Ignore local output from checkouts that built Web at the repository root.
+/node_modules/
+/.vite/
+/dist/
+/benchmark-results/
 

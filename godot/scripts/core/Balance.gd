@@ -1,6 +1,6 @@
 class_name Balance
 extends RefCounted
-## Pure gameplay and movement balance constants for Lanternhold (ported from src/config/balance.ts).
+## Pure gameplay and movement balance constants for Lanternhold (ported from web/src/config/balance.ts).
 
 const PLAYER_MAX_HEALTH := 100.0
 const PLAYER_WALK_SPEED := 6.0

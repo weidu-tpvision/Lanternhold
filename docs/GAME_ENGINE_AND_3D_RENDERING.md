@@ -37,23 +37,23 @@
 
 ```mermaid
 flowchart TB
-    Main["src/main.ts\n挂载 #game-canvas 与 #ui-root"] --> Game["src/Game.ts\n引擎中枢（主循环 / 状态机 / 协调各子系统）"]
+    Main["web/src/main.ts\n挂载 #game-canvas 与 #ui-root"] --> Game["web/src/Game.ts\n引擎中枢（主循环 / 状态机 / 协调各子系统）"]
 
     subgraph Logic ["纯逻辑与数学层（不依赖 Three.js，可直接跑单元测试）"]
-        Balance["src/config/balance.ts\n全局数值与模拟步长"]
-        Physics["src/physics/\ncollision.ts / raycast.ts / navgrid.ts"]
-        GameState["src/game/\nRunState / Encounter / WeaponHeat / Settings"]
+        Balance["web/src/config/balance.ts\n全局数值与模拟步长"]
+        Physics["web/src/physics/\ncollision.ts / raycast.ts / navgrid.ts"]
+        GameState["web/src/game/\nRunState / Encounter / WeaponHeat / Settings"]
     end
 
     subgraph Render ["Three.js 3D 表现层"]
-        Level["src/level/\nLanternholdLevel.ts / ProceduralTextures.ts"]
-        Entities["src/entities/\nPlayer.ts / Enemy.ts / Interactables.ts"]
-        VFX["src/vfx/Effects.ts\n光束 / 星芒 / 弹丸 / 火花"]
+        Level["web/src/level/\nLanternholdLevel.ts / ProceduralTextures.ts"]
+        Entities["web/src/entities/\nPlayer.ts / Enemy.ts / Interactables.ts"]
+        VFX["web/src/vfx/Effects.ts\n光束 / 星芒 / 弹丸 / 火花"]
     end
 
     subgraph IO ["外设、界面与音频层"]
-        UI["src/ui/\nHudAndMenus.ts / Minimap.ts"]
-        Audio["src/audio/SoundEngine.ts\nWeb Audio API 合成器"]
+        UI["web/src/ui/\nHudAndMenus.ts / Minimap.ts"]
+        Audio["web/src/audio/SoundEngine.ts\nWeb Audio API 合成器"]
     end
 
     Game --> Logic
@@ -62,21 +62,21 @@ flowchart TB
 ```
 
 ### 为什么这样分层？
-1. **可测试性**：`src/physics/` 和 `src/game/` 不依赖浏览器 DOM 或 WebGL 上下文，可以在 `tests/` 下用 Vitest 毫秒级运行碰撞、射线、A* 寻路、武器过热等单元测试。
+1. **可测试性**：`web/src/physics/` 和 `web/src/game/` 不依赖浏览器 DOM 或 WebGL 上下文，可以在 `web/tests/` 下用 Vitest 毫秒级运行碰撞、射线、A* 寻路、武器过热等单元测试。
 2. **可移植性**：即使将来把渲染引擎从 Three.js 换成 Babylon.js 或 WebGPU，物理、关卡数据（`LanternholdData.ts`）和游戏规则都可以原封不动复用。
 
 ---
 
 ## 2. 游戏主循环：固定步长模拟 vs 逐帧渲染
 
-代码位置：`src/Game.ts`（`loop()` 与 `stepSimulation()`）、`src/config/balance.ts`（`SIMULATION`）
+代码位置：`web/src/Game.ts`（`loop()` 与 `stepSimulation()`）、`web/src/config/balance.ts`（`SIMULATION`）
 
 不同玩家的显示器刷新率不同（60Hz、120Hz、144Hz），如果直接用 `requestAnimationFrame` 的帧间隔 `dt` 去更新移动和碰撞，高刷屏和卡顿时的物理表现就会不一致（甚至穿墙）。
 
 本项目采用了游戏引擎标准的 **Fix Your Timestep（固定时间步长累加器）** 模式：
 
 ```ts
-// src/config/balance.ts
+// web/src/config/balance.ts
 export const SIMULATION = {
   fixedStepSeconds: 1 / 60,     // 逻辑固定以 60 Hz 步进
   maxFrameDeltaSeconds: 0.1,    // 单帧最大时间间隔钳位，防止切后台回来瞬间瞬移
@@ -105,7 +105,7 @@ export const SIMULATION = {
 
 ### 3.1 2.5D 物理碰撞与贴墙滑动
 
-代码位置：`src/physics/collision.ts`
+代码位置：`web/src/physics/collision.ts`
 
 由于本项目是平层地牢结构，无需引入笨重的 3D 刚体物理引擎（如 Rapier/Ammo.js），而是用轻量、确定性的 **2D XZ 平面碰撞** 实现流畅的 FPS 手感：
 - **静态墙体/柱子/门**：用轴对齐包围盒 `BoxCollider2D`（`minX, maxX, minZ, maxZ, height, active`）表示。门打开时只需将 `active = false` 即可瞬间关闭碰撞。
@@ -115,7 +115,7 @@ export const SIMULATION = {
 
 ### 3.2 3D 射线检测（Hitscan 射击与视线判定）
 
-代码位置：`src/physics/raycast.ts`
+代码位置：`web/src/physics/raycast.ts`
 
 玩家的灯笼步枪属于 **Hitscan（即时命中）** 武器：开火瞬间从摄像机沿准星方向发射一条 3D 射线，而不是物理飞行子弹。
 - **射线 vs 墙体（3D Slab 算法）**：`rayVsBox3D()` 计算射线与 X/Y/Z 三组平行平面的交点区间 `[tMin, tMax]`，快速求得最近命中距离；`raycastWorld()` 同时检测地面（`y = 0`）、天花板（`y = 4.6`）和所有激活的 `BoxCollider2D`。
@@ -124,7 +124,7 @@ export const SIMULATION = {
 
 ### 3.3 零 GC 的 2D A* 寻路网格
 
-代码位置：`src/physics/navgrid.ts`
+代码位置：`web/src/physics/navgrid.ts`
 
 在 JavaScript/TypeScript 游戏中，高频寻路如果每次都 `new Map()` / `new Set()` 会频繁触发垃圾回收（GC）导致掉帧。`NavGrid` 展示了非常专业的高性能写法：
 - **启动时烘焙（Bake）**：将关卡按 `cellSize = 0.75m` 划分为二维网格，并将静态墙体向外膨胀 `agentRadius`（0.5m）标记为 `blocked: Uint8Array`，确保敌人拐弯不蹭墙。
@@ -133,9 +133,9 @@ export const SIMULATION = {
 ### 3.4 输入系统、UI 叠加层与程序化音频
 
 - **指针锁定（Pointer Lock）**：点击开始游戏后调用 `canvas.requestPointerLock()` 隐藏系统鼠标，通过 `mousemove` 的 `movementX / movementY` 驱动相机的偏航角（`yaw`）和俯仰角（`pitch`，并限制在 `±82°` 内防止万向节翻转）。
-- **相机欧拉角顺序**：`camera.rotation.order = 'YXZ'`（`src/entities/Player.ts`）。**这是 FPS 相机的关键细节**：必须先绕世界 Y 轴左右转头（Yaw），再绕本地 X 轴上下抬头（Pitch），否则抬头后再转头画面会歪斜。
-- **UI 与小地图**：`src/ui/HudAndMenus.ts` 和 `src/ui/Minimap.ts` 覆盖在 WebGL `<canvas>` 之上的 `#ui-root` 中，利用 DOM/CSS 渲染准星、血条、武器热量槽、菜单，以及用独立 2D Canvas 绘制实时小地图。
-- **Web Audio API 合成器**：`src/audio/SoundEngine.ts` 利用振荡器（`OscillatorNode`）、白噪声缓冲（`AudioBuffer`）和包络增益（`GainNode`）实时合成枪声、受击声、开门声等全部音效。
+- **相机欧拉角顺序**：`camera.rotation.order = 'YXZ'`（`web/src/entities/Player.ts`）。**这是 FPS 相机的关键细节**：必须先绕世界 Y 轴左右转头（Yaw），再绕本地 X 轴上下抬头（Pitch），否则抬头后再转头画面会歪斜。
+- **UI 与小地图**：`web/src/ui/HudAndMenus.ts` 和 `web/src/ui/Minimap.ts` 覆盖在 WebGL `<canvas>` 之上的 `#ui-root` 中，利用 DOM/CSS 渲染准星、血条、武器热量槽、菜单，以及用独立 2D Canvas 绘制实时小地图。
+- **Web Audio API 合成器**：`web/src/audio/SoundEngine.ts` 利用振荡器（`OscillatorNode`）、白噪声缓冲（`AudioBuffer`）和包络增益（`GainNode`）实时合成枪声、受击声、开门声等全部音效。
 
 ---
 
@@ -155,7 +155,7 @@ flowchart LR
     ClearDepth --> Viewmodel["7. renderer.render(\nviewmodelScene,\nviewmodelCamera)\n叠画第一人称手臂与步枪"]
 ```
 
-对应的核心代码在 `src/Game.ts`（`Game.loop()` 末尾的渲染阶段）：
+对应的核心代码在 `web/src/Game.ts`（`Game.loop()` 末尾的渲染阶段）：
 
 ```ts
 this.renderer.clear();
@@ -168,7 +168,7 @@ if (this.mode !== 'epilogue' && this.mode !== 'won') {
 
 ### 4.2 WebGLRenderer 初始化与色彩管理
 
-代码位置：`src/Game.ts`（`Game` 构造函数中的 `WebGLRenderer` 与 `Scene` 初始化）
+代码位置：`web/src/Game.ts`（`Game` 构造函数中的 `WebGLRenderer` 与 `Scene` 初始化）
 
 | 配置项 | 本项目取值 | 作用与原理 |
 | :--- | :--- | :--- |
@@ -185,20 +185,20 @@ if (this.mode !== 'epilogue' && this.mode !== 'won') {
 
 实时游戏使用**光栅化（Rasterization）**，通过多层光源和环境反射营造立体感。固定机位路径追踪实验可通过独立页面体验。 [路径追踪实验](./RENDERING_AND_ENGINE_UPGRADE_GUIDE.md#4-固定机位路径追踪实验)
 
-1. **程序化环境贴图（IBL - Image-Based Lighting）**（`src/Game.ts` `Game` 构造函数中的 `PMREMGenerator` 初始化）：
+1. **程序化环境贴图（IBL - Image-Based Lighting）**（`web/src/Game.ts` `Game` 构造函数中的 `PMREMGenerator` 初始化）：
    - 使用 `PMREMGenerator` 将 Three.js 内置的 `RoomEnvironment` 烘焙为预滤波环境反射贴图，赋给 `scene.environment`（强度 `0.16`）和 `viewmodelScene.environment`（强度 `0.20`）。
    - 这样即使在暗处，金属黄铜、水晶和石材也能反射出柔和的环境高光，不会变成死黑。
-2. **基础环境光组合**（`src/level/LanternholdLevel.ts` `buildLanternholdLevel()` 光照阶段）：
+2. **基础环境光组合**（`web/src/level/LanternholdLevel.ts` `buildLanternholdLevel()` 光照阶段）：
    - `HemisphereLight(0xa8c2eb, 0x454d66, 0.72)`：模拟天空冷蓝光从上往下照、地面深蓝灰反射光从下往上照，天然拉开模型上下明暗对比。
    - `AmbientLight(0x90a8d4, 0.14)`：极微弱的底光托底。
-3. **分区局部点光源与空间混合间接光（`LightProbe`）**（`src/level/LanternholdLevel.ts` `addLight()`、`src/level/RoomIndirectLight.ts`）：
+3. **分区局部点光源与空间混合间接光（`LightProbe`）**（`web/src/level/LanternholdLevel.ts` `addLight()`、`web/src/level/RoomIndirectLight.ts`）：
    - 全关卡按区域氛围布置了十余盏带距离衰减（`distance` + `decay: 1.45`）的 `PointLight`：中央大厅暖黄灯笼、蓄水池冷青光、熔炉橙红火光、金库紫光、室外庭院天光。
    - 配合单个 `THREE.LightProbe` 在运行期按所在房间平滑混合球谐系数（L0/L1），为墙面和地面补充区域彩色漫反射（GI 近似）。
    - 间接光和后处理共用相机位置分区。庭院分区限于出口外侧（`x < -14.5`、`|z| ≤ 3`），蓄水池西缘继续使用 Cistern 配色。
 
 ### 4.4 阴影生成原理：实时阴影贴图与假接触阴影
 
-代码位置：`src/Game.ts`（`Game` 构造函数）、`src/level/LanternholdLevel.ts`（`addSculptedPillar()`、`addFloorEdgeAO()`、`addLight()`）、`src/level/ProceduralTextures.ts`（`createContactShadowTexture()` 与 `createEdgeAOTexture()`）
+代码位置：`web/src/Game.ts`（`Game` 构造函数）、`web/src/level/LanternholdLevel.ts`（`addSculptedPillar()`、`addFloorEdgeAO()`、`addLight()`）、`web/src/level/ProceduralTextures.ts`（`createContactShadowTexture()` 与 `createEdgeAOTexture()`）
 
 在没有光线追踪（Ray Tracing）的光栅化引擎里，GPU 渲染一个像素时并不知道“光源和这个点之间有没有其他物体挡住”。为了做出真实且流畅的阴影，本项目结合了**实时阴影贴图（Shadow Mapping）**和**静态假接触阴影（Fake AO / Contact Shadow）**两种经典方案。
 
@@ -245,7 +245,7 @@ flowchart LR
 - **墙角地面 AO 条带**：`createEdgeAOTexture()` 绘制线性渐变暗条，沿大厅和金库墙根铺设（`LanternholdLevel.ts` `addFloorEdgeAO()`）。
 - **关键材质配置**：`transparent: true` + `depthWrite: false`（关闭深度写入，防止透明贴片错误遮挡其他物体）。
 
-> **概念辨析（给 3D 初学者）**：本项目虽然有 `src/physics/raycast.ts`，但那是用于开枪判定和视线的数学 **Raycasting（射线检测）**，与渲染领域的 **Ray Tracing（光线追踪）** 完全不同；本项目的光照与阴影 100% 由光栅化管线完成。
+> **概念辨析（给 3D 初学者）**：本项目虽然有 `web/src/physics/raycast.ts`，但那是用于开枪判定和视线的数学 **Raycasting（射线检测）**，与渲染领域的 **Ray Tracing（光线追踪）** 完全不同；本项目的光照与阴影 100% 由光栅化管线完成。
 
 ### 4.5 全程序化几何建模（Procedural Geometry）
 
@@ -260,7 +260,7 @@ flowchart LR
 
 ### 4.6 程序化 PBR 纹理与 Sobel 法线贴图生成
 
-代码位置：`src/level/ProceduralTextures.ts`
+代码位置：`web/src/level/ProceduralTextures.ts`
 
 为了让木梁、木门等表面在没有外部图片的情况下依然拥有 PBR（基于物理的渲染）立体质感，项目在启动时利用隐藏的 HTML5 2D `<canvas>` 绘制了三张配套贴图（`BrickTextureSet`）：
 
@@ -280,7 +280,7 @@ flowchart LR
 
 ### 4.7 GPU 批处理优化：InstancedMesh
 
-代码位置：`src/level/LanternholdLevel.ts`（`InstancedMesh` 墙石、地板石板与熔炉火星构建逻辑）
+代码位置：`web/src/level/LanternholdLevel.ts`（`InstancedMesh` 墙石、地板石板与熔炉火星构建逻辑）
 
 在 WebGL 中，性能瓶颈往往不是三角形数量，而是 CPU 向 GPU 发送绘制指令的次数（**Draw Calls**）。全关卡墙面上装饰了**上千块**立体凸起的石头，如果每块石头都是一个 `THREE.Mesh`，就会产生上千次 Draw Call，直接拖垮帧率。
 
@@ -292,7 +292,7 @@ flowchart LR
 
 ### 4.8 HDR 后处理管线与亮度阈值泛光（UnrealBloomPass）
 
-代码位置：`src/Game.ts`（`Game` 构造函数中的 `EffectComposer` 管线配置）
+代码位置：`web/src/Game.ts`（`Game` 构造函数中的 `EffectComposer` 管线配置）
 
 如果普通材质也泛光，整个画面会雾蒙蒙发白。本项目的做法是利用 **HDR 亮度阈值** 实现“选择性发光”：
 - **Pass 1：`RenderPass(scene, camera)`** —— 将主场景渲染到支持浮点/半浮点的离屏渲染目标（RenderTarget）中，允许像素颜色亮度超过 `1.0`。
@@ -301,7 +301,7 @@ flowchart LR
 
 ### 4.9 FPS 经典技巧：双场景 Viewmodel 防穿模渲染
 
-代码位置：`src/entities/Player.ts`（`Player` 构造函数中的 `viewmodelScene` 与 `viewmodelCamera`）、`src/Game.ts`（`Game.loop()` 渲染阶段）
+代码位置：`web/src/entities/Player.ts`（`Player` 构造函数中的 `viewmodelScene` 与 `viewmodelCamera`）、`web/src/Game.ts`（`Game.loop()` 渲染阶段）
 
 **问题**：在第一人称游戏中，玩家手里拿着 1 米长的步枪，当玩家贴着墙面站立时，枪管在 3D 空间里会伸进墙体内部，导致画面上枪被墙“切掉一半”（穿模）。
 
@@ -316,7 +316,7 @@ flowchart LR
 
 ### 4.10 视觉特效（VFX）与混合模式
 
-代码位置：`src/vfx/Effects.ts`
+代码位置：`web/src/vfx/Effects.ts`
 
 - **能量光束（Bolt Tracer）**：在枪口与命中点之间计算中点 `mid` 和四元数朝向 `Quaternion.setFromUnitVectors((0,1,0), dir)`，放置两层嵌套圆柱体：
   - 内核使用 `MeshBasicMaterial`，颜色 `0xffd044` 乘以 `1.45` 提高线性亮度。
@@ -326,7 +326,7 @@ flowchart LR
 
 ### 4.11 WebGL 显存管理与资源回收
 
-代码位置：`src/Game.ts`（`Game.dispose()` 与 `disposeObject3D()`）
+代码位置：`web/src/Game.ts`（`Game.dispose()` 与 `disposeObject3D()`）
 
 JavaScript 的垃圾回收器**不会自动释放 GPU 显存**（`BufferGeometry`、`Material`、`Texture`、`WebGLRenderTarget`）。如果玩家反复点击“重新开始”而不清理，浏览器显存会持续泄漏直至 WebGL Context Lost 崩溃。
 
@@ -342,16 +342,16 @@ JavaScript 的垃圾回收器**不会自动释放 GPU 显存**（`BufferGeometry
 如果你想按“由浅入深”的顺序读透这套代码并动手改造，推荐按以下顺序阅读和实验：
 
 1. **第一步：看懂“最小 3D 场景与主循环”**
-   - 阅读 `src/main.ts` → `src/Game.ts`（`Game` 构造函数与 `Game.loop()`）。
+   - 阅读 `web/src/main.ts` → `web/src/Game.ts`（`Game` 构造函数与 `Game.loop()`）。
    - *动手练习*：试着调整 `UnrealBloomPass` 的 `strength` 和 `threshold`，或者修改 `FogExp2` 的颜色和浓度，观察画面变化。
 2. **第二步：理解 FPS 相机与双场景防穿模**
-   - 阅读 `src/entities/Player.ts`（`Player` 构造函数与 `createLanternRifleViewModel()`）。
+   - 阅读 `web/src/entities/Player.ts`（`Player` 构造函数与 `createLanternRifleViewModel()`）。
    - *动手练习*：临时注释掉 `Game.ts` 中的 `this.renderer.clearDepth()`，贴近墙面看看步枪穿模是什么现象。
 3. **第三步：掌握程序化纹理与法线贴图**
-   - 阅读 `src/level/ProceduralTextures.ts`。
+   - 阅读 `web/src/level/ProceduralTextures.ts`。
    - *动手练习*：调整 `heightCanvasToNormalTexture` 的 `strength` 参数，观察木梁和门板凹凸感的变化。
 4. **第四步：学习批处理与性能优化**
-   - 阅读 `src/level/LanternholdLevel.ts` 中 `createDungeonStoneVariant` 和 `InstancedMesh` 的构建逻辑，以及底部光源阴影设置。
+   - 阅读 `web/src/level/LanternholdLevel.ts` 中 `createDungeonStoneVariant` 和 `InstancedMesh` 的构建逻辑，以及底部光源阴影设置。
    - *动手练习*：在浏览器控制台打印 `renderer.info.render.calls`，直观感受 `InstancedMesh` 省下了多少 Draw Calls。
 5. **第五步：学习引擎解耦与纯数学物理**
-   - 阅读 `src/physics/collision.ts`、`src/physics/raycast.ts`、`src/physics/navgrid.ts`，并查看 `tests/physics/` 下的测试用例。
+   - 阅读 `web/src/physics/collision.ts`、`web/src/physics/raycast.ts`、`web/src/physics/navgrid.ts`，并查看 `web/tests/physics/` 下的测试用例。

@@ -1,5 +1,7 @@
 # 游戏引擎与 3D 渲染进阶升级指南（从 WebGL 光栅化到 RTX 3070 光线追踪）
 
+本文中的 npm 命令均从 `web/` 目录运行。
+
 本文档承接 [GAME_ENGINE_AND_3D_RENDERING.md](./GAME_ENGINE_AND_3D_RENDERING.md)。Lanternhold 的下一项渲染里程碑是在现有 Three.js / WebGL 2 管线中验证一项可测量的画面改进，同时保留低多边形绘本风格、区域灯光辨识度和战斗提示的可读性。WebGPU、路径追踪和原生引擎各有独立的实验目标。
 
 ---
@@ -23,7 +25,7 @@ flowchart LR
 
 ### 2.1 里程碑 1（已完成：基线测量、MSAA 与阴影优化）
 
-1. **基线与 A/B 测量工具链已落地。** 新增 [scripts/benchmark-milestone1.mjs](../scripts/benchmark-milestone1.mjs)（`npm run benchmark:m1`）与 [src/game/RenderBenchmark.ts](../src/game/RenderBenchmark.ts)，支持通过 URL 参数（`?render=baseline|msaa|gtao&dpr=1`）在 **1920 × 1080、1× 渲染比例** 下生成同机位 Hub / Vault 战斗截图，并在正常浏览器 `requestAnimationFrame` 循环中记录预热后的中位数（p50）、第 95 百分位数（p95）与超 16.7 ms 帧占比。
+1. **基线与 A/B 测量工具链已落地。** 新增 [web/scripts/benchmark-milestone1.mjs](../web/scripts/benchmark-milestone1.mjs)（`npm run benchmark:m1`）与 [web/src/game/RenderBenchmark.ts](../web/src/game/RenderBenchmark.ts)，支持通过 URL 参数（`?render=baseline|msaa|gtao&dpr=1`）在 **1920 × 1080、1× 渲染比例** 下生成同机位 Hub / Vault 战斗截图，并在正常浏览器 `requestAnimationFrame` 循环中记录预热后的中位数（p50）、第 95 百分位数（p95）与超 16.7 ms 帧占比。
 2. **Intel Arc 140T（16 GB）首轮实测结论：**
    - **原始基线（无世界 MSAA）**：金库战斗中位数 **8.40 ms**（~119 FPS），p95 **16.80 ms**。
    - **世界渲染目标 4× MSAA（`samples: 4`）**：明显消除木梁、灯笼铜框、石柱与墙石的低多边形锯齿，零视觉瑕疵，金库战斗稳定 **16.60 ms / p95 17.00 ms**（~60 FPS）。
@@ -51,16 +53,16 @@ Intel Arc 140T（16 GB）、无头 Edge、1920 × 1080、1× 渲染比例。两�
 - **Hub**：金库阴影刷新由 **409 降至 0**，单帧绘制调用由 **718 降至 523（−27%）**，GPU 耗时进一步降至 **p50 10.37 ms / p95 11.49 ms**（较此前 10.99 / 12.76 ms 再降 0.62 / 1.27 ms）。
 - **Vault**：阴影刷新保持正常（`0/395`），GPU 耗时 **p50 8.60 ms / p95 9.67 ms**，无回归。
 
-构建后运行 `npm run benchmark:m1 -- --trials=2 msaa depth-resolve` 可复测深度解析。工具将截图和 JSON 写入 `benchmark-results/milestone1-followup/`，并记录整帧绘制调用、逐灯阴影刷新次数、浏览器帧间隔，以及设备支持时的 GPU 耗时。
+构建后运行 `npm run benchmark:m1 -- --trials=2 msaa depth-resolve` 可复测深度解析。工具将截图和 JSON 写入 `web/benchmark-results/milestone1-followup/`，并记录整帧绘制调用、逐灯阴影刷新次数、浏览器帧间隔，以及设备支持时的 GPU 耗时。
 
 ### 2.2 里程碑 2（已完成：程序化体积光束 / God Rays）
 
-1. **实现方案**：新增 [src/vfx/VolumetricLight.ts](../src/vfx/VolumetricLight.ts)，用自定义 GLSL `ShaderMaterial` 构建无端盖圆锥光柱（`FrontSide` + `AdditiveBlending` + `depthWrite: false`，不投射/接收阴影），具备：
+1. **实现方案**：新增 [web/src/vfx/VolumetricLight.ts](../web/src/vfx/VolumetricLight.ts)，用自定义 GLSL `ShaderMaterial` 构建无端盖圆锥光柱（`FrontSide` + `AdditiveBlending` + `depthWrite: false`，不投射/接收阴影），具备：
    - **菲涅尔边缘柔化**（`pow(abs(dot(N, V)), uEdgePower)`）消除圆锥硬轮廓；
    - **垂直亮度衰减**：光源端使用 `1.0 - smoothstep(0.90, 1.0, vUv.y)` 淡出。GLSL 的 `smoothstep` 要求第一个边界值小于第二个边界值；
    - **相机近距衰减**：`smoothstep(0.9, 2.8, vViewDist)` 按相机到光柱表面片元的距离减弱亮度。光柱只渲染正面，视点进入锥体时仍可能看到光束突然消失；
    - **程序化丁达尔条纹与微尘漂浮**，在 `stepAtmosphere()` 中随 `uTime` 缓动，并将线性亮度控制在 `UnrealBloomPass` 阈值（`1.08`）以下避免过曝发雾。
-2. **场景部署**：在 [src/level/LanternholdLevel.ts](../src/level/LanternholdLevel.ts) 中按区域氛围布置 6 处主题光柱——中央大厅吊灯（暖金）、金库主光（紫罗兰）、Mara 牢笼天光（冷青白）、熔炉火塘（上升橙焰）、蓄水池水潭（冷青）与庭院出口门廊（斜射天光）；支持通过 `?volumetric=0` 关闭用于 A/B 对比。
+2. **场景部署**：在 [web/src/level/LanternholdLevel.ts](../web/src/level/LanternholdLevel.ts) 中按区域氛围布置 6 处主题光柱——中央大厅吊灯（暖金）、金库主光（紫罗兰）、Mara 牢笼天光（冷青白）、熔炉火塘（上升橙焰）、蓄水池水潭（冷青）与庭院出口门廊（斜射天光）；支持通过 `?volumetric=0` 关闭用于 A/B 对比。
 3. **Intel Arc 140T（16 GB）两轮 A/B 复测**（`npm run benchmark:m1 -- --trials=2 msaa volumetric-off`，无头 Edge，1920 × 1080，1× 渲染比例）。下列数据采集于光源端淡出修正之前。
 
 | 场景 | 关闭体积光（`volumetric-off`） | 开启体积光（默认 `msaa`） | GPU 耗时增量（p50 / p95） |
@@ -72,15 +74,15 @@ Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗
 
 ### 2.3 里程碑 3（已完成：蓄水池平面水面倒影与高刷屏位姿插值）
 
-1. **蓄水池局部平面反射（`Reflector`）**：在 [src/level/LanternholdLevel.ts](../src/level/LanternholdLevel.ts) 的蓄水池水潭下方加入 `512×512` `Reflector` 平面反射层，上方叠加半透明青色水面与动态涟漪环，可清晰倒映蓄水池石墙、发光蓝色封印水晶与头顶体积光束。
+1. **蓄水池局部平面反射（`Reflector`）**：在 [web/src/level/LanternholdLevel.ts](../web/src/level/LanternholdLevel.ts) 的蓄水池水潭下方加入 `512×512` `Reflector` 平面反射层，上方叠加半透明青色水面与动态涟漪环，可清晰倒映蓄水池石墙、发光蓝色封印水晶与头顶体积光束。
    - **零全局开销设计**：`updateWaterReflections(playerX, playerZ)` 仅在玩家进入或接近蓄水池侧翼（`z > 6.5 && x < 3.0`）时启用反射 Pass，大厅、熔炉与金库场景保持零额外渲染开销；`Game.disposeObject3D()` 显式调用 `reflector.dispose()` 释放内部 `WebGLRenderTarget`。
    - 支持通过 `?reflections=0|1`（默认开启）进行 A/B 切换。
-2. **高刷屏渲染位姿插值。** 模拟步结束后，游戏仍处于 `playing` 模式时才使用 `alpha = accumulator / fixedStepSeconds` 插值相邻模拟步的位姿。敌人朝向按最短弧插值，鼠标视角即时响应。通关当帧进入 `epilogue` 后，庭院镜头由结局脚本控制。 [游戏循环](../src/Game.ts)
+2. **高刷屏渲染位姿插值。** 模拟步结束后，游戏仍处于 `playing` 模式时才使用 `alpha = accumulator / fixedStepSeconds` 插值相邻模拟步的位姿。敌人朝向按最短弧插值，鼠标视角即时响应。通关当帧进入 `epilogue` 后，庭院镜头由结局脚本控制。 [游戏循环](../web/src/Game.ts)
 
 ### 2.4 里程碑 4（已完成：分区电影调色与空间混合间接光 GI）
 
-1. **分区电影调色（[src/vfx/ColorGradePass.ts](../src/vfx/ColorGradePass.ts)）**：作为轻量 `ShaderPass` 放置在 `OutputPass` 之后（作用于 ACES 色调映射 + sRGB 编码后的 `[0, 1]` 显示色彩空间），根据玩家所在区域（[src/level/RoomZones.ts](../src/level/RoomZones.ts)：Hub、Cistern、Forge、Vault、Courtyard）平滑过渡暗部/高光分离色调、微调对比度与饱和度，并叠加柔和暗角。由于第一人称步枪在 `composer.render()` 之后单独清深度绘制，武器亮度与锐度完全不受暗角或色调偏移影响。支持 `?colorGrade=0|1`。
-2. **分区空间混合间接光（[src/level/RoomIndirectLight.ts](../src/level/RoomIndirectLight.ts)）**：鉴于 Three.js r174 会把场景中多个 `LightProbe` 全局叠加，本项目在场景中仅保留**单个 `THREE.LightProbe`**（强度 `0.28`），在 `Game.loop()` 中按相机位置显式平滑插值 9 阶球谐系数（L0/L1 天花板、地面与墙面彩色漫反射），在出生点与金库存档点恢复时即时对齐（`snap = true`）。支持 `?gi=0|1`。
+1. **分区电影调色（[web/src/vfx/ColorGradePass.ts](../web/src/vfx/ColorGradePass.ts)）**：作为轻量 `ShaderPass` 放置在 `OutputPass` 之后（作用于 ACES 色调映射 + sRGB 编码后的 `[0, 1]` 显示色彩空间），根据玩家所在区域（[web/src/level/RoomZones.ts](../web/src/level/RoomZones.ts)：Hub、Cistern、Forge、Vault、Courtyard）平滑过渡暗部/高光分离色调、微调对比度与饱和度，并叠加柔和暗角。由于第一人称步枪在 `composer.render()` 之后单独清深度绘制，武器亮度与锐度完全不受暗角或色调偏移影响。支持 `?colorGrade=0|1`。
+2. **分区空间混合间接光（[web/src/level/RoomIndirectLight.ts](../web/src/level/RoomIndirectLight.ts)）**：鉴于 Three.js r174 会把场景中多个 `LightProbe` 全局叠加，本项目在场景中仅保留**单个 `THREE.LightProbe`**（强度 `0.28`），在 `Game.loop()` 中按相机位置显式平滑插值 9 阶球谐系数（L0/L1 天花板、地面与墙面彩色漫反射），在出生点与金库存档点恢复时即时对齐（`snap = true`）。支持 `?gi=0|1`。
 
 调色着色器直接使用十六进制配色的 sRGB 分量作为乘数，与 `OutputPass` 的显示编码一致。`LightProbe` 配色在线性 sRGB 空间参与光照计算。两种效果使用同一套分区，庭院限制在出口外侧（`x < -14.5`、`|z| ≤ 3`），蓄水池西缘保持 Cistern 配色。
 
@@ -107,10 +109,10 @@ Vault 各轮次的阴影刷新次数不同，表中的差值反映整帧 GPU 耗
 当性能分析确认渲染提交、粒子计算或其他具体需求超出现有管线的能力时，再评估对应的后端或引擎改动。
 
 ### 3.1 渲染后端升级：WebGL 2 → WebGPU（已完成：`S2`）
-- **实现落地**：新增 [src/vfx/WebGPURenderPipeline.ts](../src/vfx/WebGPURenderPipeline.ts) 与 [src/vfx/WebGPULevelEffects.ts](../src/vfx/WebGPULevelEffects.ts)，通过 `?backend=webgpu` 启用硬件 `WebGPURenderer` + **TSL（Three.js Shading Language）** 后处理（4× MSAA、选择性泛光、ACES 色调映射、分区调色、独立武器层、体积光柱与蓄水池平面倒影），不可用时自动回退至 WebGL 2。
+- **实现落地**：新增 [web/src/vfx/WebGPURenderPipeline.ts](../web/src/vfx/WebGPURenderPipeline.ts) 与 [web/src/vfx/WebGPULevelEffects.ts](../web/src/vfx/WebGPULevelEffects.ts)，通过 `?backend=webgpu` 启用硬件 `WebGPURenderer` + **TSL（Three.js Shading Language）** 后处理（4× MSAA、选择性泛光、ACES 色调映射、分区调色、独立武器层、体积光柱与蓄水池平面倒影），不可用时自动回退至 WebGL 2。
 - **r174 兼容性修复**：
   - `FragmentLightProbeNode`：在片元阶段使用导数法线计算 `LightProbe` 球谐间接光，修复 `flatShading` 表面顶点法线插值偏差。
-  - [`WebGPUPointLightShadowR174.ts`](../src/vfx/WebGPUPointLightShadowR174.ts)：Three.js r174 的 `ShadowNode.setupShadow()` 用点光源到片元的三维偏移向量采样阴影颜色纹理，而该纹理需要图集 UV。错误位置的颜色 alpha 会削弱或抹除投影。对不透明物体直接使用深度比较结果 `mix(1, shadowNode, shadowIntensity)`，恢复大厅与金库的点光源投影。基准脚本会检查 Hub 固定机位下敌人投影内外的地面亮度差。
+  - [`WebGPUPointLightShadowR174.ts`](../web/src/vfx/WebGPUPointLightShadowR174.ts)：Three.js r174 的 `ShadowNode.setupShadow()` 用点光源到片元的三维偏移向量采样阴影颜色纹理，而该纹理需要图集 UV。错误位置的颜色 alpha 会削弱或抹除投影。对不透明物体直接使用深度比较结果 `mix(1, shadowNode, shadowIntensity)`，恢复大厅与金库的点光源投影。基准脚本会检查 Hub 固定机位下敌人投影内外的地面亮度差。
 - **Intel Arc 140T（16 GB）两轮 A/B 实测**（`npm run benchmark:m1 -- --trials=2 msaa webgpu webgpu-baseline`，无头 Edge，1920 × 1080，1× 渲染比例，p50 / p95 取两轮均值）：
 
 WebGPU 现在用一对 GPU 队列时间戳包围整帧渲染，覆盖场景、阴影、武器和后处理。旧数据使用 Three.js r174 的逐渲染上下文计时，同一上下文只保留最后一组时间戳，因此每盏点光源的六个阴影面只计入最后一面。下表使用新计时器重测，耗时还可能受驱动调度和阴影刷新次数影响。
@@ -139,8 +141,8 @@ WebGPU 现在用一对 GPU 队列时间戳包围整帧渲染，覆盖场景、�
 
 **光栅化**是“把三角形拍扁到屏幕再近似算光影”，而**光线追踪（Ray Tracing） / 路径追踪（Path Tracing）**是从相机反向发射光线，模拟真实物理的**多次弹射、反射、折射、软阴影与全局光照（Global Illumination）**。
 
-- **已完成固定机位实验（`S3`）**：新增独立页面 [pathtracer.html](../pathtracer.html) / [src/pathtracer.ts](../src/pathtracer.ts) 与自动对比脚本 [scripts/capture-pathtracer.mjs](../scripts/capture-pathtracer.mjs)（`npm run capture:pathtracer`），验证版本组合为 **`three@0.174.0` + `three-gpu-pathtracer@0.0.23` + `three-mesh-bvh@0.8.0`**，可在同一固定 Hub / Cistern 机位一键切换 **WebGL 2 光栅化** 与 **4 弹射路径追踪（MIS）**。
-  - **采样与截图。** 页面默认累积 64 个样本。设置 `?samples=1` 可在首个完整样本显示后停止采样。构建后运行 `npm run capture:pathtracer -- 48`，使用本机 Chrome 或 Edge 将截图和耗时报告保存到 `benchmark-results/pathtracer/`。脚本默认采集 48 个样本，样本数须为正整数。若页面在 90 秒内未就绪或未达到采样目标，脚本退出并返回错误，当前截图与本次报告均不会写入。
+- **已完成固定机位实验（`S3`）**：新增独立页面 [pathtracer.html](../web/pathtracer.html) / [web/src/pathtracer.ts](../web/src/pathtracer.ts) 与自动对比脚本 [web/scripts/capture-pathtracer.mjs](../web/scripts/capture-pathtracer.mjs)（`npm run capture:pathtracer`），验证版本组合为 **`three@0.174.0` + `three-gpu-pathtracer@0.0.23` + `three-mesh-bvh@0.8.0`**，可在同一固定 Hub / Cistern 机位一键切换 **WebGL 2 光栅化** 与 **4 弹射路径追踪（MIS）**。
+  - **采样与截图。** 页面默认累积 64 个样本。设置 `?samples=1` 可在首个完整样本显示后停止采样。构建后运行 `npm run capture:pathtracer -- 48`，使用本机 Chrome 或 Edge 将截图和耗时报告保存到 `web/benchmark-results/pathtracer/`。脚本默认采集 48 个样本，样本数须为正整数。若页面在 90 秒内未就绪或未达到采样目标，脚本退出并返回错误，当前截图与本次报告均不会写入。
   - **Intel Arc 140T（16 GB）、无头 Edge、1280 × 720、48 采样实测收敛耗时**：**Hub 44.2 s**、**Cistern 35.2 s**。路径追踪准确呈现了灯笼青铜骨架的真实几何投影、蓄水池石池阴影与蓝色封印的物理镜面倒影，同时也直观验证了无降噪器时 48 spp 仍有明显蒙特卡洛噪点。
 - **实时玩法评估**：相机移动或场景更新会重置渐进采样。只有在移动中验证清晰度、延时和战斗帧时间后，才考虑把路径追踪纳入实时玩法。 [路径追踪 API](https://github.com/gkjohnson/three-gpu-pathtracer/blob/main/src/webgpu/API.md)
 - **为什么浏览器还不能直接调用硬件 RT Core？**

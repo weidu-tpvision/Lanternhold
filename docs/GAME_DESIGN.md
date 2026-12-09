@@ -84,19 +84,19 @@ The first level needs one weapon, two enemy behaviors, one guardian variant, one
 
 ### Engine and project structure
 
-**Chosen stack:** **Three.js + TypeScript + Vite**, targeting any modern desktop web browser (Chrome, Edge, Firefox, Safari) with keyboard, mouse, and WebGL 2. Produces a self-contained static bundle (`dist/`) that runs anywhere with zero installation.
+**Chosen stack:** **Three.js + TypeScript + Vite**, targeting any modern desktop web browser (Chrome, Edge, Firefox, Safari) with keyboard, mouse, and WebGL 2. Produces a self-contained static bundle (`web/dist/`) that runs anywhere with zero installation.
 
 | Module | Responsibility |
 | --- | --- |
-| `src/main.ts` & `src/Game.ts` | Own the Three.js renderer, fixed-timestep simulation loop, pause/pointer-lock lifecycle, and transitions between title, play, retry, and victory. Rebuild the level state cleanly for retry or restart. |
-| `src/level/LanternholdLevel.ts` | Define level layout, chunky stylized geometry, landmark lighting, wall colliders, 2D navigation grid, pickups, seals, doors, Mara's walkway, escape trigger, and spawn markers. Bind each gate or interaction to an explicit encounter ID. |
-| `src/game/Encounter.ts` | Track assigned enemies and emit one cleared event after every enemy is defeated. Register escape enemies before spawning them so delayed arrivals cannot open the exit early. |
-| `src/game/RunState.ts` | Own seal IDs (in a `Set`), run phase, stars, and checkpoint snapshot. Validate legal transitions and notify the HUD and level doors when objectives or stars change. Scoped to the current run. |
-| `src/entities/Player.ts` | Own first-person camera rig, horizontal yaw / vertical pitch, circle-vs-wall sliding movement, health, interaction targeting, and Lantern Rifle heat/firing logic. |
-| `src/entities/Enemy.ts` (`Prowler`, `Spitter`) | Share health, generous hurtbox, hit flash, and defeat flip animation. Each subclass owns its attack telegraph, movement, and patrol/chase/recovery state machine. Configure the Vault Guardian via a stat preset on `Prowler`. |
-| `src/entities/Interactables.ts` | Reusable classes for `Seal`, `Door`, `Pickup`, `MaraCell`, and `OrbProjectile`. Store dependencies such as seal/encounter IDs on each instance. |
-| `src/audio/SoundEngine.ts` | Lightweight Web Audio API synthesizer for laser bolts, hit confirms, overheat hiss, enemy telegraphs, pickup chimes, and door/seal feedback—no external audio asset pipeline required for v1. |
-| `src/ui/HudAndMenus.ts` | HTML/CSS overlay for HUD (health, heat bar + crosshair heat arc, hit-confirm tick, objective text, star toast, interact prompt, capped red damage flash) and Title / Pause / Retry / Victory / Settings screens. |
+| `web/src/main.ts` & `web/src/Game.ts` | Own the Three.js renderer, fixed-timestep simulation loop, pause/pointer-lock lifecycle, and transitions between title, play, retry, and victory. Rebuild the level state cleanly for retry or restart. |
+| `web/src/level/LanternholdLevel.ts` | Define level layout, chunky stylized geometry, landmark lighting, wall colliders, 2D navigation grid, pickups, seals, doors, Mara's walkway, escape trigger, and spawn markers. Bind each gate or interaction to an explicit encounter ID. |
+| `web/src/game/Encounter.ts` | Track assigned enemies and emit one cleared event after every enemy is defeated. Register escape enemies before spawning them so delayed arrivals cannot open the exit early. |
+| `web/src/game/RunState.ts` | Own seal IDs (in a `Set`), run phase, stars, and checkpoint snapshot. Validate legal transitions and notify the HUD and level doors when objectives or stars change. Scoped to the current run. |
+| `web/src/entities/Player.ts` | Own first-person camera rig, horizontal yaw / vertical pitch, circle-vs-wall sliding movement, health, interaction targeting, and Lantern Rifle heat/firing logic. |
+| `web/src/entities/Enemy.ts` (`Prowler`, `Spitter`) | Share health, generous hurtbox, hit flash, and defeat flip animation. Each subclass owns its attack telegraph, movement, and patrol/chase/recovery state machine. Configure the Vault Guardian via a stat preset on `Prowler`. |
+| `web/src/entities/Interactables.ts` | Reusable classes for `Seal`, `Door`, `Pickup`, `MaraCell`, and `OrbProjectile`. Store dependencies such as seal/encounter IDs on each instance. |
+| `web/src/audio/SoundEngine.ts` | Lightweight Web Audio API synthesizer for laser bolts, hit confirms, overheat hiss, enemy telegraphs, pickup chimes, and door/seal feedback—no external audio asset pipeline required for v1. |
+| `web/src/ui/HudAndMenus.ts` | HTML/CSS overlay for HUD (health, heat bar + crosshair heat arc, hit-confirm tick, objective text, star toast, interact prompt, capped red damage flash) and Title / Pause / Retry / Victory / Settings screens. |
 
 ### Movement, combat, and navigation
 
@@ -116,7 +116,7 @@ The first level needs one weapon, two enemy behaviors, one guardian variant, one
 
 | Milestone | Work | Done when |
 | --- | --- | --- |
-| 1. Movement and browser build | Scaffold Vite + Three.js + TypeScript project, input/Pointer Lock, test room, sliding collision, pause menu, and production build (`npm run build`). | Dev and static production builds launch cleanly in the browser. Running, sprinting, looking, and tight corner turns feel responsive, and the player cannot clip through walls. |
+| 1. Movement and browser build | Scaffold Vite + Three.js + TypeScript project, input/Pointer Lock, test room, sliding collision, pause menu, and production build (`npm run build` from `web/`). | Dev and static production builds launch cleanly in the browser. Running, sprinting, looking, and tight corner turns feel responsive, and the player cannot clip through walls. |
 | 2. Combat room | Add Lantern Rifle (hitscan + visible bolt tracer + crosshair/barrel heat), health, medkit, Prowler, Spitter, and Web Audio cues. | Both enemy attacks are clearly telegraphed and dodgeable. Damage flashes red briefly, hit confirms feel crisp, defeated monsters flip once and vanish, shots/orbs stop on walls, medkits clamp cleanly, and overheat recovers reliably. |
 | 3. Complete greybox run | Build hub, cistern, forge, wing connector, vault, Mara's walkway, and escape route. Connect HUD, stars, retry, and victory screen. | Complete the run in both seal orders. Leaving a monster alive keeps its objective locked even when approaching via the wing connector. Each defeat awards stars once. Final defeat opens the exit gate, and crossing wins immediately. |
 | 4. Checkpoint and playtest | Add vault checkpoint retry, tune encounter timing/pacing, strengthen landmark readability, and playtest with target-age feedback. | Restarting before the vault resets the full run. Retrying from the vault restores seals, encounters, and pre-vault stars accurately. Players understand what opens each gate and can recover after taking hits. |

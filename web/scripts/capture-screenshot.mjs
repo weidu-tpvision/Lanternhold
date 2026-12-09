@@ -6,7 +6,9 @@ import path from 'node:path';
 
 const ROOT_DIR = path.resolve(import.meta.dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
-const OUT_PATH = path.resolve(process.argv[2] || path.join(ROOT_DIR, 'assets', 'screenshot.png'));
+const OUT_PATH = path.resolve(
+  process.argv[2] || path.join(ROOT_DIR, '..', 'assets', 'screenshot.png'),
+);
 const CDP_PORT = Number(process.env.CDP_PORT || 9335);
 
 const BROWSER_CANDIDATES = [

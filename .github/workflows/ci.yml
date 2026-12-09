@@ -11,9 +11,12 @@ permissions:
 
 jobs:
   checks:
-    name: Lint, format, type check, test, and build
+    name: Web lint, format, type check, test, and build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
 
     steps:
       - uses: actions/checkout@v7
@@ -24,6 +27,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+          cache-dependency-path: web/package-lock.json
 
       - run: npm ci
       - run: npm run check
@@ -64,7 +68,7 @@ jobs:
           {
             "$godot" --headless --path godot --editor --import --quit
             "$godot" --headless --path godot --quit-after 5
-            "$godot" --headless --path godot --script "$PWD/tests/godot/smoke.gd" --quit-after 600
+            "$godot" --headless --path godot --script res://tests/smoke.gd --quit-after 600
           } 2>&1 | tee "$log"
           if grep -Eq '(^|[[:space:]])(SCRIPT ERROR|ERROR):' "$log"; then
             exit 1

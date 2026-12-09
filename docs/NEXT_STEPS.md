@@ -19,7 +19,7 @@ All items from the code-review polish pass, structural cleanup, WebGL 2 Mileston
 
 ## Quick Maintenance (Optional)
 
-- Resolve any remaining non-blocking Biome warnings in `src/` (e.g., `Math.SQRT2` in `src/physics/navgrid.ts`, replacing `!` non-null assertions in `src/level/ProceduralTextures.ts` and `src/pathtracer.ts` with explicit guards) if you want zero warnings in `npm run check`.
+- Resolve any remaining non-blocking Biome warnings in `web/src/` (e.g., `Math.SQRT2` in `web/src/physics/navgrid.ts`, replacing `!` non-null assertions in `web/src/level/ProceduralTextures.ts` and `web/src/pathtracer.ts` with explicit guards) if you want zero warnings in `npm run check`.
 - Decide whether to merge or archive the `experiment/cistern-blender-arch` branch (optional Blender stone arch experiment in the Cistern).
 
 ---
@@ -36,13 +36,13 @@ Repeated runs felt good at 1080p, while maximizing the window on a large 4K/high
 
 We compared two builds of the same Three.js Hub using a real mouse. The only code change was the smoothing default. The baseline used a 12 ms exponential filter, and the comparison used 0 ms. The tester preferred 0 ms. This was a subjective comparison on one setup. A separate test would be needed to measure mouse-to-display latency.
 
-The browser build now defaults to 0 ms. Each accepted mouse delta is applied in full on the next game frame, and the filter still rejects bogus pointer-lock jumps. Optional smoothing remains available in code for testing uneven motion caused by differences between mouse polling and display refresh. [Mouse-look filter](../src/game/MouseLookFilter.ts)
+The browser build now defaults to 0 ms. Each accepted mouse delta is applied in full on the next game frame, and the filter still rejects bogus pointer-lock jumps. Optional smoothing remains available in code for testing uneven motion caused by differences between mouse polling and display refresh. [Mouse-look filter](../web/src/game/MouseLookFilter.ts)
 
 ### What Lanternhold does today
 
 - Keyboard input moves the player through the level with speed and collision limits. Mouse input rotates the camera for aiming. Immediate response helps aiming, while sensitivity controls how far the camera turns for a given mouse movement. Higher sensitivity can shorten a wide turn and make precise corrections harder.
-- Dynamic FOV is based on the window's aspect ratio. Above 16:9 it lowers the vertical FOV to keep the horizontal view roughly as wide as at 16:9, limiting extra peripheral stretching. A larger 16:9 screen uses the same in-game FOV as a smaller 16:9 screen. Screen size and viewing distance affect how much of the player's vision the image fills. The game applies the FOV adjustment at startup, on resize, and when the FOV setting changes. It applies mouse sensitivity separately. [Player camera](../src/entities/Player.ts)
-- The default vertical FOV is **78°** and mouse sensitivity is **1.0×**. Camera shake and motion effects are off by default. [Defaults](../src/config/balance.ts) · [Settings](../src/game/Settings.ts)
+- Dynamic FOV is based on the window's aspect ratio. Above 16:9 it lowers the vertical FOV to keep the horizontal view roughly as wide as at 16:9, limiting extra peripheral stretching. A larger 16:9 screen uses the same in-game FOV as a smaller 16:9 screen. Screen size and viewing distance affect how much of the player's vision the image fills. The game applies the FOV adjustment at startup, on resize, and when the FOV setting changes. It applies mouse sensitivity separately. [Player camera](../web/src/entities/Player.ts)
+- The default vertical FOV is **78°** and mouse sensitivity is **1.0×**. Camera shake and motion effects are off by default. [Defaults](../web/src/config/balance.ts) · [Settings](../web/src/game/Settings.ts)
 
 ### Compare one change at a time
 
@@ -65,12 +65,13 @@ WebGL 2 Milestones 1–4, the WebGPU + TSL prototype (`S2`), and the fixed-camer
 **Concrete steps:**
 1. On the RTX 3070 machine, build and run the existing benchmarks:
    ```bash
+   cd web
    npm run build
    npm run benchmark:m1 -- --trials=2 msaa m4-off gtao
    npm run capture:pathtracer -- 48
    ```
 2. Record p50/p95 GPU times (including whether `GTAOPass` is viable at 1080p/1440p on RTX 3070 and how fast 48 spp path tracing converges vs. Intel Arc 140T) in `docs/RENDERING_AND_ENGINE_UPGRADE_GUIDE.md`.
-3. Evaluate Godot 4 port scope using the already engine-agnostic modules (`src/config/balance.ts`, `src/physics/`, `src/game/RunState.ts`, `src/level/LanternholdData.ts`) as the spec for the port.
+3. Evaluate Godot 4 port scope using the already engine-agnostic modules (`web/src/config/balance.ts`, `web/src/physics/`, `web/src/game/RunState.ts`, `web/src/level/LanternholdData.ts`) as the spec for the port.
 
 ---
 
@@ -79,8 +80,8 @@ WebGL 2 Milestones 1–4, the WebGPU + TSL prototype (`S2`), and the fixed-camer
 **Goal:** Deepen the core adventure loop and replayability while keeping the 10-year-old-friendly readability.
 
 **Candidate features (pick 1–2 per PR):**
-1. **Gamepad support**: Add `navigator.getGamepads()` polling directly inside `src/game/InputController.ts` (left stick move, right stick look, triggers fire, face buttons interact/sprint/map).
+1. **Gamepad support**: Add `navigator.getGamepads()` polling directly inside `web/src/game/InputController.ts` (left stick move, right stick look, triggers fire, face buttons interact/sprint/map).
 2. **Dash / Lantern Burst ability**: Short-cooldown movement dash or alternate-fire knockback pulse integrated with `WeaponHeat` and `Player.step()`.
 3. **Speedrun HUD & split timer**: Optional live run timer toggle in Settings, per-room splits (Hub, Cistern, Forge, Vault, Escape), and split comparison against personal best in `RunRecap.ts`.
-4. **New enemy archetype or wing**: Add a shield-bearing or leaping enemy in `src/entities/Enemy.ts`, or a bonus challenge room connected to the Hub.
+4. **New enemy archetype or wing**: Add a shield-bearing or leaping enemy in `web/src/entities/Enemy.ts`, or a bonus challenge room connected to the Hub.
 5. **External low-poly glTF/GLB props**: Introduce `GLTFLoader` for hero props (Lantern Rifle, Mara, Guardian) if moving beyond procedural meshes.
