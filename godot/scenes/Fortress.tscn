@@ -1,0 +1,263 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/FortressBuilder.gd" id="1_fortress"]
+[ext_resource type="Script" path="res://scripts/PerfHud.gd" id="2_hud"]
+[ext_resource type="PackedScene" path="res://scenes/Player.tscn" id="3_player"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/Prowler.tscn" id="4_prowler"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_twilight"]
+sky_top_color = Color(0.08, 0.11, 0.22, 1)
+sky_horizon_color = Color(0.32, 0.25, 0.36, 1)
+ground_bottom_color = Color(0.06, 0.08, 0.12, 1)
+ground_horizon_color = Color(0.18, 0.18, 0.24, 1)
+
+[sub_resource type="Sky" id="Sky_twilight"]
+sky_material = SubResource("ProceduralSkyMaterial_twilight")
+
+[sub_resource type="Environment" id="Environment_fortress"]
+background_mode = 2
+sky = SubResource("Sky_twilight")
+ambient_light_source = 2
+ambient_light_color = Color(0.56, 0.66, 0.83, 1)
+ambient_light_energy = 0.24
+tonemap_mode = 3
+tonemap_exposure = 1.04
+ssao_enabled = true
+ssao_radius = 0.6
+ssao_intensity = 1.15
+sdfgi_enabled = true
+sdfgi_use_occlusion = true
+sdfgi_bounce_feedback = 0.55
+glow_enabled = true
+glow_intensity = 0.45
+glow_bloom = 0.14
+glow_hdr_threshold = 1.08
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.013
+volumetric_fog_albedo = Color(0.84, 0.88, 0.96, 1)
+volumetric_fog_emission = Color(0.02, 0.025, 0.04, 1)
+
+[sub_resource type="NavigationMesh" id="NavigationMesh_fortress"]
+geometry_parsed_geometry_type = 1
+agent_height = 1.75
+agent_radius = 0.5
+agent_max_climb = 0.25
+
+[node name="Fortress" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_fortress")
+
+[node name="FortressNavRegion" type="NavigationRegion3D" parent="."]
+navigation_mesh = SubResource("NavigationMesh_fortress")
+
+[node name="FortressGeometry" type="Node3D" parent="FortressNavRegion"]
+script = ExtResource("1_fortress")
+
+[node name="Lights" type="Node3D" parent="."]
+
+[node name="HubLanternLight" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.05, 0)
+light_color = Color(1, 0.796, 0.471, 1)
+light_energy = 4.6
+light_volumetric_fog_energy = 2.2
+shadow_enabled = true
+shadow_bias = 0.06
+shadow_normal_bias = 1.1
+shadow_blur = 1.6
+distance_fade_enabled = true
+distance_fade_begin = 22.0
+distance_fade_shadow = 18.0
+distance_fade_length = 8.0
+omni_range = 15.0
+omni_attenuation = 1.45
+
+[node name="HubCoolFill" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.4, 5.4)
+light_color = Color(0.667, 0.769, 0.922, 1)
+light_energy = 1.25
+light_volumetric_fog_energy = 0.55
+distance_fade_enabled = true
+distance_fade_begin = 20.0
+distance_fade_length = 6.0
+omni_range = 15.0
+omni_attenuation = 1.45
+
+[node name="HubTorchWest" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.5, 2.8, -7.2)
+light_color = Color(1, 0.722, 0.4, 1)
+light_energy = 1.5
+light_volumetric_fog_energy = 0.85
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+omni_range = 7.5
+omni_attenuation = 1.45
+
+[node name="HubTorchEast" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.5, 2.8, -7.2)
+light_color = Color(1, 0.722, 0.4, 1)
+light_energy = 1.5
+light_volumetric_fog_energy = 0.85
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+omni_range = 7.5
+omni_attenuation = 1.45
+
+[node name="CisternMainLight" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.0, 3.1, 20.25)
+light_color = Color(0.35, 0.84, 1.0, 1)
+light_energy = 4.2
+light_volumetric_fog_energy = 2.0
+shadow_enabled = true
+shadow_bias = 0.06
+shadow_normal_bias = 1.1
+shadow_blur = 1.6
+distance_fade_enabled = true
+distance_fade_begin = 22.0
+distance_fade_shadow = 18.0
+distance_fade_length = 8.0
+omni_range = 16.0
+omni_attenuation = 1.4
+
+[node name="CisternFillLight" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.0, 2.6, 15.0)
+light_color = Color(0.55, 0.82, 0.96, 1)
+light_energy = 1.4
+light_volumetric_fog_energy = 0.7
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+omni_range = 11.0
+omni_attenuation = 1.45
+
+[node name="ForgeMainLight" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.0, 2.8, 20.0)
+light_color = Color(1.0, 0.62, 0.25, 1)
+light_energy = 4.6
+light_volumetric_fog_energy = 2.2
+shadow_enabled = true
+shadow_bias = 0.06
+shadow_normal_bias = 1.1
+shadow_blur = 1.6
+distance_fade_enabled = true
+distance_fade_begin = 22.0
+distance_fade_shadow = 18.0
+distance_fade_length = 8.0
+omni_range = 16.0
+omni_attenuation = 1.4
+
+[node name="ForgeFillLight" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.2, 2.6, 15.0)
+light_color = Color(1.0, 0.74, 0.45, 1)
+light_energy = 1.4
+light_volumetric_fog_energy = 0.7
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+omni_range = 11.0
+omni_attenuation = 1.45
+
+[node name="ConnectorLight" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0, 3.0, 20.0)
+light_color = Color(0.84, 0.88, 0.96, 1)
+light_energy = 1.8
+light_volumetric_fog_energy = 0.8
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+omni_range = 10.0
+omni_attenuation = 1.45
+
+[node name="VaultMainLight" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0, 3.1, -19.2)
+light_color = Color(0.78, 0.56, 1.0, 1)
+light_energy = 4.5
+light_volumetric_fog_energy = 2.3
+shadow_enabled = true
+shadow_bias = 0.06
+shadow_normal_bias = 1.1
+shadow_blur = 1.6
+distance_fade_enabled = true
+distance_fade_begin = 22.0
+distance_fade_shadow = 18.0
+distance_fade_length = 8.0
+omni_range = 16.5
+omni_attenuation = 1.4
+
+[node name="VaultAlcoveLight" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0, 2.8, -24.5)
+light_color = Color(1.0, 0.84, 0.52, 1)
+light_energy = 2.0
+light_volumetric_fog_energy = 1.0
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+omni_range = 9.0
+omni_attenuation = 1.45
+
+[node name="ServiceLightNorth" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.75, 3.0, -15.0)
+light_color = Color(1.0, 0.82, 0.52, 1)
+light_energy = 2.2
+light_volumetric_fog_energy = 1.0
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+omni_range = 12.0
+omni_attenuation = 1.45
+
+[node name="ServiceLightSouth" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.75, 3.0, -4.0)
+light_color = Color(1.0, 0.82, 0.52, 1)
+light_energy = 2.2
+light_volumetric_fog_energy = 1.0
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+omni_range = 12.0
+omni_attenuation = 1.45
+
+[node name="CourtyardLight" type="OmniLight3D" parent="Lights"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18.5, 4.5, 0.0)
+light_color = Color(0.96, 0.78, 0.58, 1)
+light_energy = 3.5
+light_volumetric_fog_energy = 1.2
+distance_fade_enabled = true
+distance_fade_begin = 24.0
+distance_fade_length = 8.0
+omni_range = 16.0
+omni_attenuation = 1.25
+
+[node name="Enemies" type="Node3D" parent="."]
+
+[node name="HubProwler" parent="Enemies" instance=ExtResource("4_prowler")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.2, 0, 0)
+enemy_id = "hub-p1"
+encounter_id = "hub"
+patrol_points = Array[Vector3]([Vector3(2.2, 0, -2.2), Vector3(2.2, 0, 2.2)])
+
+[node name="Player" parent="." instance=ExtResource("3_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 5.6)
+
+[node name="PerfHud" type="CanvasLayer" parent="."]
+layer = 2
+script = ExtResource("2_hud")
+
+[node name="Panel" type="PanelContainer" parent="PerfHud"]
+offset_left = 18.0
+offset_top = 18.0
+offset_right = 640.0
+offset_bottom = 148.0
+
+[node name="Margin" type="MarginContainer" parent="PerfHud/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 10
+
+[node name="StatusLabel" type="Label" parent="PerfHud/Panel/Margin"]
+layout_mode = 2
+text = "Loading..."
