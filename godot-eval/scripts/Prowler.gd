@@ -14,6 +14,7 @@ const PATROL_SPEED := 2.2
 const DETECT_RANGE := 13.0
 const ATTACK_RANGE := 2.15
 const ATTACK_REACH_MARGIN := 0.45
+const MELEE_CHECK_HEIGHT := 1.15
 const WINDUP_SECONDS := 0.8
 const RECOVERY_SECONDS := 0.7
 const DAMAGE := 15.0
@@ -38,29 +39,27 @@ var _hit_flash_timer := 0.0
 var _defeat_timer := 0.0
 var _path_timer := 0.0
 var _anim_time := 0.0
-var _capture_mode := false
 
 var _visual_root: Node3D
 var _arms_group: Node3D
 var _body_mat: StandardMaterial3D
 var _eye_mat: StandardMaterial3D
-var _player: Node3D
+var _player: CharacterBody3D
 var _sfx: Node
 
 
 func _ready() -> void:
 	_spawn_pos = global_position
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--capture"):
-			_capture_mode = true
 	_player = get_node_or_null("../Player")
 	_sfx = get_node_or_null("../SoundSynth")
 	_build_mesh()
-	if _capture_mode:
-		# Pose with raised arms facing the camera for the 1080p Hub combat screenshot
-		global_position = Vector3(0.0, 0.0, 1.35)
-		rotation.y = 0.0
-		_arms_group.rotation_degrees.x = -125.0
+
+
+func pose_for_capture() -> void:
+	set_physics_process(false)
+	global_position = Vector3(0.0, 0.0, 1.35)
+	rotation.y = 0.0
+	_arms_group.rotation_degrees.x = -125.0
 
 
 func respawn() -> void:
@@ -109,9 +108,6 @@ func apply_damage(amount: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if _capture_mode:
-		return
-
 	if state == State.DEFEATED:
 		_defeat_timer += delta
 		var progress := clampf(_defeat_timer / DEFEAT_FLIP_SECONDS, 0.0, 1.0)
@@ -153,7 +149,7 @@ func _physics_process(delta: float) -> void:
 			_arms_group.rotation_degrees.x = lerpf(_arms_group.rotation_degrees.x, -40.0 + sin(_anim_time * 8.0) * 24.0, minf(1.0, delta * 12.0))
 			if not player_alive:
 				state = State.PATROL
-			elif dist_to_player <= ATTACK_RANGE:
+			elif dist_to_player <= ATTACK_RANGE and _has_clear_melee_path():
 				state = State.WINDUP
 				_state_timer = WINDUP_SECONDS
 				velocity = Vector3.ZERO
@@ -169,7 +165,7 @@ func _physics_process(delta: float) -> void:
 			_arms_group.rotation_degrees.x = lerpf(-35.0, -145.0, t)
 			_eye_mat.emission_energy_multiplier = 2.0 + t * 3.0
 			if _state_timer <= 0.0:
-				if player_alive and dist_to_player <= ATTACK_RANGE + ATTACK_REACH_MARGIN:
+				if player_alive and dist_to_player <= ATTACK_RANGE + ATTACK_REACH_MARGIN and _has_clear_melee_path():
 					melee_hit_player.emit(DAMAGE)
 				state = State.RECOVERY
 				_state_timer = RECOVERY_SECONDS
@@ -186,6 +182,17 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = 0.0
 	move_and_slide()
+
+
+func _has_clear_melee_path() -> bool:
+	var chest_offset := Vector3.UP * MELEE_CHECK_HEIGHT
+	var query := PhysicsRayQueryParameters3D.create(
+		global_position + chest_offset,
+		_player.global_position + chest_offset,
+		collision_mask,
+		[get_rid(), _player.get_rid()]
+	)
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 
 func _move_toward_target(target_pos: Vector3, speed: float, delta: float) -> void:

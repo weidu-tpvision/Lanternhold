@@ -24,8 +24,6 @@ var health := MAX_HEALTH
 
 var _pitch := 0.0
 var _capture_mode := false
-var _capture_shot_fired := false
-var _capture_frames := 0
 var _trigger_held := false
 var _spawn_pos := Vector3(0.0, 0.0, 5.6)
 
@@ -35,16 +33,23 @@ func _ready() -> void:
 	# Exclude layer 2 from main world camera so the rifle only renders in the no-clip SubViewport
 	camera.cull_mask = 0xFFFFF & ~(1 << 1)
 
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--capture"):
-			_capture_mode = true
-
 	if prowler and prowler.has_signal("melee_hit_player"):
 		prowler.melee_hit_player.connect(_on_prowler_melee_hit)
 
-	if not _capture_mode:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	viewmodel_cam.fov = camera.fov
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	health_changed.emit(health, MAX_HEALTH)
+
+
+func begin_capture() -> void:
+	_capture_mode = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	camera.rotation.x = deg_to_rad(-6.5)
+	set_physics_process(false)
+
+
+func request_capture_shot() -> void:
+	set_physics_process(true)
 
 
 func is_alive() -> bool:
@@ -101,16 +106,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _capture_mode:
-		_capture_frames += 1
-		# Aim slightly down at the Prowler chest and fire one shot right before the capture frame
-		camera.rotation.x = deg_to_rad(-6.5)
-		var fire_now := (not _capture_shot_fired) and (_capture_frames >= 146)
-		if fire_now:
-			_capture_shot_fired = true
-		if rifle and rifle.has_method("step_weapon"):
-			rifle.step_weapon(delta, 0.0, fire_now, camera, get_parent(), sfx)
-		if viewmodel_cam:
-			viewmodel_cam.fov = camera.fov
+		set_physics_process(false)
+		rifle.fire_capture_shot(camera, get_parent(), sfx)
 		return
 
 	if health <= 0.0:
@@ -146,8 +143,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+	viewmodel_cam.fov = camera.fov
 	var fire_input := _trigger_held or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_key_pressed(KEY_SPACE))
 	if rifle and rifle.has_method("step_weapon"):
 		rifle.step_weapon(delta, Vector2(velocity.x, velocity.z).length(), fire_input, camera, get_parent(), sfx)
-	if viewmodel_cam:
-		viewmodel_cam.fov = camera.fov

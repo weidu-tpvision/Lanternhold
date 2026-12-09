@@ -19,6 +19,7 @@ Or run the playable Hub combat slice directly:
 With the Godot 4.7.2 export templates installed, build a single-file `builds/windows/Lanternhold.exe` (with `.pck` embedded):
 
 ```powershell
+New-Item -ItemType Directory -Force -Path godot-eval/builds/windows | Out-Null
 & "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot_console.exe" --headless --path godot-eval --export-release "Windows Desktop" builds/windows/Lanternhold.exe
 ```
 
@@ -35,7 +36,7 @@ With the Godot 4.7.2 export templates installed, build a single-file `builds/win
 | `F1` | Toggle **SDFGI** (real-time Signed Distance Field Global Illumination) |
 | `F2` | Toggle **VolumetricFog** (real 3D volumetric haze around lantern & torches) |
 | `F3` | Toggle **SSAO** (real screen-space ambient occlusion) |
-| `F4` | Toggle **4× MSAA** |
+| `F4` | Toggle **4× MSAA** for the world and rifle viewmodel |
 
 ## What's Inside (Option A Systems to Explore)
 

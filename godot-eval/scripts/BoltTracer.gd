@@ -8,10 +8,15 @@ var _spark_mat: StandardMaterial3D
 var _sparks: Node3D
 
 
-func setup(from_pos: Vector3, to_pos: Vector3, hit_enemy: bool) -> void:
-	var delta := to_pos - from_pos
-	var dist := maxf(0.05, delta.length())
+func setup(from_pos: Vector3, to_pos: Vector3, hit_enemy: bool, hit_surface: bool) -> void:
+	var distance := from_pos.distance_to(to_pos)
+	if distance > 0.05:
+		_build_bolt(from_pos, to_pos, distance)
+	if hit_surface:
+		_build_impact(to_pos, hit_enemy)
 
+
+func _build_bolt(from_pos: Vector3, to_pos: Vector3, distance: float) -> void:
 	_bolt_mat = StandardMaterial3D.new()
 	_bolt_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_bolt_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -24,7 +29,7 @@ func setup(from_pos: Vector3, to_pos: Vector3, hit_enemy: bool) -> void:
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.018
 	cyl.bottom_radius = 0.032
-	cyl.height = dist
+	cyl.height = distance
 	cyl.radial_segments = 6
 	bolt.mesh = cyl
 	bolt.material_override = _bolt_mat
@@ -32,13 +37,14 @@ func setup(from_pos: Vector3, to_pos: Vector3, hit_enemy: bool) -> void:
 	add_child(bolt)
 
 	var mid := (from_pos + to_pos) * 0.5
-	var dir := delta.normalized()
+	var dir := (to_pos - from_pos) / distance
 	var up_ref := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
 	bolt.global_position = mid
 	bolt.look_at(to_pos, up_ref)
 	bolt.rotate_object_local(Vector3.RIGHT, PI * 0.5)
 
-	# Impact starburst at hit point
+
+func _build_impact(to_pos: Vector3, hit_enemy: bool) -> void:
 	_sparks = Node3D.new()
 	add_child(_sparks)
 	_sparks.global_position = to_pos

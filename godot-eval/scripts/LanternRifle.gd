@@ -14,8 +14,12 @@ const COOL_DELAY := 0.35
 const COOL_RATE := 45.0
 const OVERHEAT_LOCK := 1.4
 const MAX_RANGE := 65.0
+const REST_AIM_DISTANCE := 6.0
+const BARREL_END := Vector3(0.0, 0.0, -0.59)
 
 const BoltTracerScript := preload("res://scripts/BoltTracer.gd")
+
+@onready var viewmodel_camera: Camera3D = get_parent()
 
 var heat := 0.0
 var overheated := false
@@ -28,13 +32,15 @@ var _bob_time := 0.0
 var _base_pos := Vector3(0.32, -0.28, -0.52)
 
 var _crystal_mat: StandardMaterial3D
+var _muzzle: Marker3D
 var _muzzle_flash: MeshInstance3D
 var _muzzle_timer := 0.0
+var _shot_aim_distance := REST_AIM_DISTANCE
 
 
 func _ready() -> void:
 	position = _base_pos
-	rotation_degrees = Vector3(2.0, -7.0, 0.0)
+	_aim_viewmodel(REST_AIM_DISTANCE)
 	_build_rifle_mesh()
 	_set_layer_recursive(self, 2)
 
@@ -46,6 +52,8 @@ func reset_heat() -> void:
 	_cool_delay_timer = 0.0
 	_overheat_timer = 0.0
 	_recoil = 0.0
+	_muzzle_timer = 0.0
+	_muzzle_flash.hide()
 	heat_changed.emit(heat, MAX_HEAT, overheated)
 
 
@@ -66,9 +74,6 @@ func step_weapon(delta: float, moving_speed: float, trigger_held: bool, cam: Cam
 		heat = maxf(0.0, heat - COOL_RATE * delta)
 		heat_changed.emit(heat, MAX_HEAT, overheated)
 
-	if trigger_held and not overheated and _fire_cooldown <= 0.0:
-		_fire_shot(cam, world_root, sfx)
-
 	# Visual recoil, walk bob, muzzle flash, and crystal glow
 	_recoil = lerpf(_recoil, 0.0, minf(1.0, delta * 14.0))
 	if moving_speed > 0.4:
@@ -76,11 +81,16 @@ func step_weapon(delta: float, moving_speed: float, trigger_held: bool, cam: Cam
 	var bob_x := sin(_bob_time) * 0.008 * clampf(moving_speed / 6.0, 0.0, 1.0)
 	var bob_y := absf(cos(_bob_time)) * 0.009 * clampf(moving_speed / 6.0, 0.0, 1.0)
 	position = _base_pos + Vector3(bob_x, -bob_y + _recoil * 0.015, _recoil * 0.075)
-	rotation_degrees.x = 2.0 + _recoil * 5.5
 
 	if _muzzle_timer > 0.0:
 		_muzzle_timer = maxf(0.0, _muzzle_timer - delta)
 		_muzzle_flash.visible = _muzzle_timer > 0.0
+	_aim_viewmodel(_shot_aim_distance if _muzzle_flash.visible else REST_AIM_DISTANCE)
+	if not _muzzle_flash.visible:
+		rotation_degrees.x += _recoil * 5.5
+
+	if trigger_held and not overheated and _fire_cooldown <= 0.0:
+		_fire_shot(cam, world_root, sfx)
 
 	if _crystal_mat:
 		var heat_ratio := heat / MAX_HEAT
@@ -88,7 +98,15 @@ func step_weapon(delta: float, moving_speed: float, trigger_held: bool, cam: Cam
 		_crystal_mat.emission_energy_multiplier = 1.6 + heat_ratio * 2.4
 
 
-func _fire_shot(cam: Camera3D, world_root: Node3D, sfx: Node) -> void:
+func fire_capture_shot(cam: Camera3D, world_root: Node3D, sfx: Node) -> void:
+	_fire_shot(cam, world_root, sfx, true)
+
+
+func _aim_viewmodel(distance: float) -> void:
+	look_at(viewmodel_camera.to_global(Vector3.FORWARD * distance), viewmodel_camera.global_basis.y)
+
+
+func _fire_shot(cam: Camera3D, world_root: Node3D, sfx: Node, hold_tracer := false) -> void:
 	_fire_cooldown = FIRE_INTERVAL
 	_cool_delay_timer = COOL_DELAY
 	_recoil = 1.0
@@ -118,7 +136,8 @@ func _fire_shot(cam: Camera3D, world_root: Node3D, sfx: Node) -> void:
 	if player_body is CollisionObject3D:
 		query.exclude = [player_body.get_rid()]
 
-	var hit := cam.get_world_3d().direct_space_state.intersect_ray(query)
+	var space := cam.get_world_3d().direct_space_state
+	var hit := space.intersect_ray(query)
 	var hit_point := target
 	var hit_enemy := false
 	if not hit.is_empty():
@@ -130,12 +149,24 @@ func _fire_shot(cam: Camera3D, world_root: Node3D, sfx: Node) -> void:
 			if sfx and sfx.has_method("play_sfx"):
 				sfx.play_sfx("hit")
 
-	# Spawn visible bolt tracer from right-hand muzzle in world space to hit_point
-	var muzzle_world := cam.global_transform * Vector3(0.24, -0.18, -0.78)
-	var tracer := Node3D.new()
-	tracer.set_script(BoltTracerScript)
-	world_root.add_child(tracer)
-	tracer.setup(muzzle_world, hit_point, hit_enemy)
+	# Keep the crosshair authoritative and angle the viewmodel barrel toward the impact.
+	var aim_distance := origin.distance_to(hit_point)
+	var aim_local := Vector3.FORWARD * aim_distance
+	var target_past_barrel := aim_local.z < position.z and position.distance_to(aim_local) > -BARREL_END.z
+	_shot_aim_distance = aim_distance if target_past_barrel else REST_AIM_DISTANCE
+	_aim_viewmodel(_shot_aim_distance)
+	var muzzle_world := cam.to_global(viewmodel_camera.to_local(_muzzle.global_position))
+
+	# The viewmodel can extend into nearby geometry because it has its own viewport.
+	query.to = muzzle_world
+	query.collide_with_areas = false
+	var show_bolt := target_past_barrel and space.intersect_ray(query).is_empty()
+	if show_bolt or not hit.is_empty():
+		var tracer := BoltTracerScript.new()
+		world_root.add_child(tracer)
+		tracer.setup(muzzle_world if show_bolt else hit_point, hit_point, hit_enemy, not hit.is_empty())
+		if hold_tracer:
+			tracer.set_process(false)
 
 	fired.emit(hit_enemy)
 
@@ -176,6 +207,9 @@ func _build_rifle_mesh() -> void:
 	add_child(crystal)
 
 	# Brief muzzle flash star
+	_muzzle = Marker3D.new()
+	_muzzle.position = BARREL_END
+	add_child(_muzzle)
 	_muzzle_flash = MeshInstance3D.new()
 	var flash_mesh := SphereMesh.new()
 	flash_mesh.radius = 0.09
@@ -190,9 +224,9 @@ func _build_rifle_mesh() -> void:
 	flash_mat.emission = Color("#ffd559")
 	flash_mat.emission_energy_multiplier = 3.5
 	_muzzle_flash.material_override = flash_mat
-	_muzzle_flash.position = Vector3(0.0, 0.01, -0.64)
+	_muzzle_flash.position.z = -0.05
 	_muzzle_flash.visible = false
-	add_child(_muzzle_flash)
+	_muzzle.add_child(_muzzle_flash)
 
 
 func _add_box(pos: Vector3, sz: Vector3, mat: Material) -> void:

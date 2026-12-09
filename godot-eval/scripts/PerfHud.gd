@@ -6,15 +6,19 @@ extends CanvasLayer
 @onready var world_env: WorldEnvironment = get_node("../WorldEnvironment")
 @onready var player: Node = get_node("../Player")
 @onready var prowler: Node = get_node("../Prowler")
-@onready var rifle: Node = get_node("../ViewmodelLayer/SubViewportContainer/SubViewport/ViewmodelCamera/LanternRifle")
+@onready var viewmodel_viewport: SubViewport = $"../ViewmodelLayer/SubViewportContainer/SubViewport"
+@onready var rifle: Node = viewmodel_viewport.get_node("ViewmodelCamera/LanternRifle")
+@onready var perf_panel: PanelContainer = $Panel
 @onready var status_label: Label = $Panel/Margin/StatusLabel
 
 var _capture_path := ""
+var _capture_requested := false
 var _frame_count := 0
 var _frame_times_ms: Array[float] = []
 const WARMUP_FRAMES := 30
 const MEASURE_FRAMES := 120
 
+var _objective_panel: PanelContainer
 var _objective_label: Label
 var _health_bar: ProgressBar
 var _health_label: Label
@@ -31,7 +35,18 @@ func _ready() -> void:
 		if arg.begins_with("--capture="):
 			_capture_path = arg.substr("--capture=".length())
 
+	if not _capture_path.is_empty():
+		if DisplayServer.get_name() == "headless":
+			push_error("--capture requires a display and renderer.")
+			get_tree().quit(1)
+			return
+		player.begin_capture()
+		prowler.pose_for_capture()
+
 	_build_combat_hud()
+	get_viewport().size_changed.connect(_layout_objective)
+	perf_panel.resized.connect(_layout_objective)
+	_layout_objective()
 
 	if player:
 		if player.has_signal("health_changed"):
@@ -57,12 +72,12 @@ func _build_combat_hud() -> void:
 	add_child(_damage_flash)
 
 	# Top-center objective pill
-	var obj_panel := PanelContainer.new()
-	obj_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	obj_panel.offset_left = -220.0
-	obj_panel.offset_right = 220.0
-	obj_panel.offset_top = 18.0
-	obj_panel.offset_bottom = 54.0
+	_objective_panel = PanelContainer.new()
+	_objective_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_objective_panel.offset_left = -220.0
+	_objective_panel.offset_right = 220.0
+	_objective_panel.offset_top = 18.0
+	_objective_panel.offset_bottom = 54.0
 	var obj_margin := MarginContainer.new()
 	obj_margin.add_theme_constant_override("margin_left", 16)
 	obj_margin.add_theme_constant_override("margin_right", 16)
@@ -72,8 +87,8 @@ func _build_combat_hud() -> void:
 	_objective_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_objective_label.text = "Defeat the Prowler in the Central Hub"
 	obj_margin.add_child(_objective_label)
-	obj_panel.add_child(obj_margin)
-	add_child(obj_panel)
+	_objective_panel.add_child(obj_margin)
+	add_child(_objective_panel)
 
 	# Center crosshair + hit-confirm tick
 	var cross := Label.new()
@@ -156,6 +171,17 @@ func _build_combat_hud() -> void:
 	add_child(heat_panel)
 
 
+func _layout_objective() -> void:
+	const TOP_MARGIN := 18.0
+	const PANEL_GAP := 12.0
+	var available_width := get_viewport().get_visible_rect().size.x
+	var centered_left := (available_width - _objective_panel.size.x) * 0.5
+	var perf_bottom_right := perf_panel.get_rect().end
+	_objective_panel.position.y = (
+		perf_bottom_right.y + PANEL_GAP if centered_left < perf_bottom_right.x + PANEL_GAP else TOP_MARGIN
+	)
+
+
 func _on_health_changed(hp: float, max_hp: float) -> void:
 	if _health_bar:
 		_health_bar.max_value = max_hp
@@ -206,6 +232,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_F4:
 			var vp := get_viewport()
 			vp.msaa_3d = Viewport.MSAA_DISABLED if vp.msaa_3d != Viewport.MSAA_DISABLED else Viewport.MSAA_4X
+			viewmodel_viewport.msaa_3d = vp.msaa_3d
 		_:
 			return
 	_update_hud_text()
@@ -214,7 +241,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	_frame_count += 1
 	var ms := delta * 1000.0
-	if _frame_count > WARMUP_FRAMES:
+	if _frame_count > WARMUP_FRAMES and not _capture_requested:
 		_frame_times_ms.append(ms)
 		if _frame_times_ms.size() > 240:
 			_frame_times_ms.pop_front()
@@ -232,8 +259,10 @@ func _process(delta: float) -> void:
 	if _frame_count % 10 == 0:
 		_update_hud_text()
 
-	if _capture_path != "" and _frame_count >= WARMUP_FRAMES + MEASURE_FRAMES:
-		_finish_capture()
+	if not _capture_path.is_empty() and _frame_count == WARMUP_FRAMES + MEASURE_FRAMES:
+		_capture_requested = true
+		rifle.fired.connect(_capture_rendered_shot, CONNECT_ONE_SHOT)
+		player.request_capture_shot()
 
 
 func _update_hud_text() -> void:
@@ -263,8 +292,9 @@ func _update_hud_text() -> void:
 	)
 
 
-func _finish_capture() -> void:
+func _capture_rendered_shot(_hit_enemy: bool) -> void:
 	_update_hud_text()
+	await RenderingServer.frame_post_draw
 	var sorted: Array[float] = _frame_times_ms.duplicate()
 	sorted.sort()
 	var n := sorted.size()
