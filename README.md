@@ -16,6 +16,10 @@ The Hub uses cool slate stone, staggered flagstones, and a warm pool of light be
 | :---: | :---: |
 | ![Prowler hit in the updated Hub](./assets/hub-gameplay.png) | ![AI concept for the Hub and Lantern Rifle](./assets/demo.jpg) |
 
+### Godot 4 Hub Demo
+
+![The Lantern Rifle hits a Prowler beneath the central lantern in the Godot 4 Hub](./assets/hub-godot4-demo.png)
+
 ---
 
 ## Current Status
