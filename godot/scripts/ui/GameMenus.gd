@@ -52,9 +52,9 @@ func _ready() -> void:
 
 func _build_minimap() -> void:
 	_minimap = Minimap.new()
-	_minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_minimap.offset_left = -222.0
-	_minimap.offset_right = -18.0
+	_minimap.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_minimap.offset_left = 18.0
+	_minimap.offset_right = 222.0
 	_minimap.offset_top = 18.0
 	_minimap.offset_bottom = 266.0
 	_minimap.visible = true

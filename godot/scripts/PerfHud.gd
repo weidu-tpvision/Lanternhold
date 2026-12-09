@@ -249,10 +249,10 @@ func _layout_objective() -> void:
 	const TOP_MARGIN := 18.0
 	const PANEL_GAP := 12.0
 	var available_width := get_viewport().get_visible_rect().size.x
-	var centered_left := (available_width - _objective_panel.size.x) * 0.5
-	var perf_bottom_right := perf_panel.get_rect().end
+	var centered_right := (available_width + _objective_panel.size.x) * 0.5
+	var perf_rect := perf_panel.get_rect()
 	_objective_panel.position.y = (
-		perf_bottom_right.y + PANEL_GAP if centered_left < perf_bottom_right.x + PANEL_GAP else TOP_MARGIN
+		perf_rect.end.y + PANEL_GAP if centered_right > perf_rect.position.x - PANEL_GAP else TOP_MARGIN
 	)
 	if _boss_panel:
 		_boss_panel.position.y = _objective_panel.position.y + _objective_panel.size.y + 8.0

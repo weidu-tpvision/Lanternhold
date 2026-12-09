@@ -242,10 +242,14 @@ layer = 2
 script = ExtResource("2_hud")
 
 [node name="Panel" type="PanelContainer" parent="PerfHud"]
-offset_left = 18.0
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -560.0
 offset_top = 18.0
-offset_right = 640.0
+offset_right = -18.0
 offset_bottom = 148.0
+grow_horizontal = 0
 
 [node name="Margin" type="MarginContainer" parent="PerfHud/Panel"]
 layout_mode = 2
