@@ -233,9 +233,9 @@ func _fire_orb(player: CharacterBody3D) -> void:
 	var target_pos := player.global_position + Vector3(0.0, 1.25, 0.0)
 	var dir := (target_pos - spawn_pos).normalized()
 	var orb := SpitterOrb.new()
-	orb.global_position = spawn_pos
 	orb.velocity = dir * Balance.SPITTER_ORB_SPEED
 	get_parent().add_child(orb)
+	orb.global_position = spawn_pos
 	SoundSynth.play_sfx_3d("fire", spawn_pos)
 
 
