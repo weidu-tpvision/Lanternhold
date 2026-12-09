@@ -1,6 +1,6 @@
 # Lanternhold — Godot 4 Evaluation (Option A: Full Hub Vertical Slice)
 
-This standalone Godot 4.7 project lives on the `experiment/godot4-eval` branch so we can evaluate Godot 4's Vulkan **Forward+** renderer, 3D physics, baked 3D NavMesh AI, signals, and visual editor workflow side-by-side against our Three.js WebGL 2 / WebGPU build.
+This standalone Godot 4.7 project recreates the Hub combat slice with Vulkan **Forward+**, 3D physics, and baked 3D navigation. It lives alongside the [Three.js browser game](../README.md), which supports WebGL 2 and WebGPU.
 
 ## Open in the Godot 4 Editor
 
