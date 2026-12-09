@@ -1,6 +1,6 @@
 # Lanternhold — Next Steps
 
-*Last updated: 2026-12-08*
+*Last updated: 2026-12-09*
 
 Lanternhold is a hands-on project for learning game development from design through implementation and playtesting. The playable game gives us a way to test design decisions and document what each experiment teaches.
 
@@ -26,13 +26,19 @@ All items from the code-review polish pass, structural cleanup, WebGL 2 Mileston
 
 ## Open playtest note — Mouse-look comfort on a large display
 
-Repeated runs felt good overall. Mouse turns on the large screen caused mild dizziness, while keyboard movement felt fine. The production-build browser smoke test verified Pointer Lock, relative mouse events, Escape, Resume, and pause on capture loss. The comfort issue still needs a comparison on the affected display.
+Repeated runs felt good overall. Mouse turns on the large screen caused mild dizziness, while keyboard movement felt fine. The production-build browser smoke test verified Pointer Lock, relative mouse events, Escape, Resume, and pause on capture loss.
+
+### Browser mouse-look smoothing experiment
+
+We compared two builds of the same Three.js Hub using a real mouse. The only code change was the smoothing default. The baseline used a 12 ms exponential filter, and the comparison used 0 ms. The tester preferred 0 ms. This was a subjective comparison on one setup. A separate test would be needed to measure mouse-to-display latency.
+
+The browser build now defaults to 0 ms. Each accepted mouse delta is applied in full on the next game frame, and the filter still rejects bogus pointer-lock jumps. Optional smoothing remains available in code for testing uneven motion caused by differences between mouse polling and display refresh. [Mouse-look filter](../src/game/MouseLookFilter.ts)
 
 ### What Lanternhold does today
 
 - Keyboard input moves the player through the level with speed and collision limits. Mouse input rotates the camera for aiming. Immediate response helps aiming, while sensitivity controls how far the camera turns for a given mouse movement. Higher sensitivity can shorten a wide turn and make precise corrections harder.
 - Dynamic FOV is based on the window's aspect ratio. Above 16:9 it lowers the vertical FOV to keep the horizontal view roughly as wide as at 16:9, limiting extra peripheral stretching. A larger 16:9 screen uses the same in-game FOV as a smaller 16:9 screen. Screen size and viewing distance affect how much of the player's vision the image fills. The game applies the FOV adjustment at startup, on resize, and when the FOV setting changes. It applies mouse sensitivity separately. [Player camera](../src/entities/Player.ts)
-- The default vertical FOV is **78°** and mouse sensitivity is **1.0×**. Camera shake and motion effects are off by default. The mouse-look filter already rejects large pointer spikes and smooths ordinary deltas. [Defaults](../src/config/balance.ts) · [Settings](../src/game/Settings.ts) · [Mouse-look filter](../src/game/MouseLookFilter.ts)
+- The default vertical FOV is **78°** and mouse sensitivity is **1.0×**. Camera shake and motion effects are off by default. [Defaults](../src/config/balance.ts) · [Settings](../src/game/Settings.ts)
 
 ### Compare one change at a time
 

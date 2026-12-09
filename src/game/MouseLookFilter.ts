@@ -1,5 +1,5 @@
 export const MAX_VALID_POINTER_DELTA_PX = 250;
-export const DEFAULT_MOUSE_SMOOTHING_SECONDS = 0.012;
+export const DEFAULT_MOUSE_SMOOTHING_SECONDS = 0;
 const RESIDUAL_EPSILON_PX = 1e-3;
 
 export interface LookDelta {
@@ -8,9 +8,9 @@ export interface LookDelta {
 }
 
 /**
- * Filters raw Pointer Lock mousemove deltas to eliminate Linux X11 cursor-warp spikes
- * and smooth out mouse-polling vs. display-refresh beat judder (e.g., 125 Hz vs 100 Hz)
- * while conserving 100% of total look rotation.
+ * Rejects bogus Pointer Lock deltas from cursor warps. Optional smoothing spreads
+ * accepted deltas across frames to reduce mouse-polling versus display-refresh judder
+ * while preserving total look rotation.
  */
 export class MouseLookFilter {
   private pendingX = 0;

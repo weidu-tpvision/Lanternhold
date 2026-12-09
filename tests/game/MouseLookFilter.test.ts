@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { MAX_VALID_POINTER_DELTA_PX, MouseLookFilter } from '../../src/game/MouseLookFilter';
 
 describe('MouseLookFilter', () => {
-  it('discards the first trusted mousemove event right after pointer lock engages', () => {
-    const filter = new MouseLookFilter(0);
+  it('skips the first trusted event after pointer lock and applies later deltas without smoothing by default', () => {
+    const filter = new MouseLookFilter();
     filter.onPointerLocked();
 
     // First trusted event often carries a bogus X11 cursor-warp jump
@@ -13,6 +13,7 @@ describe('MouseLookFilter', () => {
     // Subsequent trusted events pass through normally
     filter.push(12, -4, true);
     expect(filter.consume(0.01)).toEqual({ dx: 12, dy: -4 });
+    expect(filter.consume(0.01)).toEqual({ dx: 0, dy: 0 });
   });
 
   it('drops impossible X11 pointer-warp outliers instead of clamping into a snap', () => {

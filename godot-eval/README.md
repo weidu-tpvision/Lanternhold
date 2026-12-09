@@ -58,4 +58,4 @@ Captured via:
 - **Renderer:** Vulkan 1.4.348 Forward+ on Intel Arc 140T (16 GB)
 - **Settings:** 1920×1080, 4× MSAA, 4096 soft shadow atlas, **SDFGI + VolumetricFog + SSAO + Glow + ACES all ON** + `SubViewport` viewmodel + Prowler + baked 3D NavMesh
 - **Frame time (120 frames):** **p50 = 12.12 ms / p95 = 12.50 ms** (~80–83 FPS; walkthrough without combat SubViewport was `10.61 ms` p50)
-- **Playtest note:** Native OS mouse input + steady Vulkan frame pacing eliminated the large-display mouse-look motion sickness felt in the browser Pointer Lock build.
+- **Playtest note.** The Godot Hub felt more comfortable during the large-display playtest. The Godot controller applies received mouse deltas directly. [Godot player controller](scripts/Player.gd) · [Browser smoothing experiment](../docs/NEXT_STEPS.md#browser-mouse-look-smoothing-experiment)
