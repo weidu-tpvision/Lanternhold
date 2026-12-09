@@ -1,9 +1,10 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/FortressController.gd" id="0_controller"]
 [ext_resource type="Script" path="res://scripts/FortressBuilder.gd" id="1_fortress"]
 [ext_resource type="Script" path="res://scripts/PerfHud.gd" id="2_hud"]
 [ext_resource type="PackedScene" path="res://scenes/Player.tscn" id="3_player"]
+[ext_resource type="Script" path="res://scripts/ui/GameMenus.gd" id="4_menus"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_twilight"]
 sky_top_color = Color(0.08, 0.11, 0.22, 1)
@@ -256,3 +257,7 @@ theme_override_constants/margin_bottom = 10
 [node name="StatusLabel" type="Label" parent="PerfHud/Panel/Margin"]
 layout_mode = 2
 text = "Loading..."
+
+[node name="GameMenus" type="CanvasLayer" parent="."]
+layer = 10
+script = ExtResource("4_menus")

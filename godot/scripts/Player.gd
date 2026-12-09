@@ -34,7 +34,8 @@ func _ready() -> void:
 	Settings.settings_changed.connect(_apply_settings)
 	_apply_settings()
 
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if not get_tree().paused:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	health_changed.emit(health, Balance.PLAYER_MAX_HEALTH)
 
 
@@ -107,7 +108,8 @@ func reset_fight() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _capture_mode:
+	if _capture_mode or get_tree().paused:
+		_trigger_held = false
 		return
 
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -117,10 +119,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pitch = clampf(_pitch - event.relative.y * sens, -max_pitch, max_pitch)
 		camera.rotation.x = _pitch
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_ESCAPE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-			_trigger_held = false
-		elif event.keycode == KEY_R:
+		if event.keycode == KEY_R:
 			var parent := get_parent()
 			if not event.shift_pressed and RunState.checkpoint_armed and parent and parent.has_method("retry_from_checkpoint"):
 				parent.retry_from_checkpoint()
