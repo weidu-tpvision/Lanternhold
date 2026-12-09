@@ -412,7 +412,8 @@ func _update_hud_text() -> void:
 			"ON" if env.ssao_enabled else "OFF",
 			"ON" if msaa_on else "OFF",
 		]
-		+ "LMB/Space/RT Fire · E Interact · M Minimap · Esc Pause"
+		+ "LMB/Space/RT Fire · E Interact · M Minimap · Esc Pause\n"
+		+ "Mouse Wheel: Move Forward/Back"
 	)
 
 

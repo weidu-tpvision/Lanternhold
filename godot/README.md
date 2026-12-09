@@ -34,7 +34,7 @@ With the Godot 4.7.2 export templates installed, build a single-file `godot/buil
 
 | Action | Keyboard / Mouse | Gamepad |
 | --- | --- | --- |
-| Move | `W` `A` `S` `D` / Arrows | Left Stick |
+| Move | `W` `A` `S` `D` / Arrows / Mouse Wheel (forward/back) | Left Stick |
 | Sprint | Hold `Shift` | `L3` |
 | Look | Mouse | Right Stick |
 | Fire Lantern Rifle | Hold Left Mouse Button / `Space` | `RT` |

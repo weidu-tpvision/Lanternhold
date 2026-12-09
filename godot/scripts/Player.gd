@@ -20,6 +20,8 @@ var _pitch := 0.0
 var _shake_trauma := 0.0
 var _capture_mode := false
 var _trigger_held := false
+var _wheel_move_direction := 0.0
+var _wheel_move_remaining := 0.0
 var _spawn_pos := Vector3.ZERO
 var _spawn_yaw := 0.0
 var _focused_interactable: Node = null
@@ -45,6 +47,7 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_trigger_held = false
+		_wheel_move_remaining = 0.0
 
 
 func _apply_settings() -> void:
@@ -102,6 +105,7 @@ func reset_to(pos: Vector3, yaw := 0.0) -> void:
 	_pitch = 0.0
 	camera.rotation.x = 0.0
 	velocity = Vector3.ZERO
+	_wheel_move_remaining = 0.0
 	health_changed.emit(health, Balance.PLAYER_MAX_HEALTH)
 	if rifle and rifle.has_method("reset_heat"):
 		rifle.reset_heat()
@@ -145,6 +149,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_trigger_held = true
 		else:
 			_trigger_held = false
+	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_wheel_move_direction = -1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0
+			_wheel_move_remaining = Balance.PLAYER_WHEEL_MOVE_HOLD_SECONDS
+			get_viewport().set_input_as_handled()
 
 	if event.is_action_pressed("interact"):
 		interact_requested.emit()
@@ -178,6 +187,11 @@ func _physics_process(delta: float) -> void:
 			camera.rotation.x = _pitch
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	_wheel_move_remaining = maxf(0.0, _wheel_move_remaining - delta)
+	if _wheel_move_remaining > 0.0:
+		var opposing_action := "move_back" if _wheel_move_direction < 0.0 else "move_forward"
+		input_dir.x = Input.get_axis("move_left", "move_right")
+		input_dir.y = _wheel_move_direction * (1.0 - Input.get_action_strength(opposing_action))
 	var target_speed := Balance.PLAYER_SPRINT_SPEED if Input.is_action_pressed("sprint") else Balance.PLAYER_WALK_SPEED
 	var wish_dir := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y))
 	if wish_dir.length_squared() > 1.0:
