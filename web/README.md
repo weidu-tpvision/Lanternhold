@@ -109,7 +109,7 @@ After building, `npm run capture:pathtracer -- 48` uses local Chrome or Edge to 
 
 ### Deploy Anywhere
 
-Running `npm run build` from `web/` outputs a self-contained static bundle in `web/dist/` (using relative paths via `base: './'`). Publish that directory to your static host.
+Running `npm run build` from `web/` outputs a self-contained static bundle in `web/dist/` (using relative paths via `base: './'`). Publish that directory to GitHub Pages, Netlify, Vercel, or any static web server. The game requires no backend.
 
 ---
 
