@@ -105,5 +105,5 @@ func apply_to_environment(world_env: WorldEnvironment, main_viewport: Viewport, 
 		main_viewport.scaling_3d_scale = scale
 	if viewmodel_viewport:
 		viewmodel_viewport.msaa_3d = msaa_mode
-		viewmodel_viewport.scaling_3d_mode = scale_mode
-		viewmodel_viewport.scaling_3d_scale = scale
+		viewmodel_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		viewmodel_viewport.scaling_3d_scale = 1.0
