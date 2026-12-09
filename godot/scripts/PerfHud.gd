@@ -1,15 +1,15 @@
 extends CanvasLayer
-## Live HUD showing FPS/Forward+ toggles, objective pill, crosshair + hit-confirm tick,
-## player health bar, red damage flash, and Lantern Rifle heat gauge.
-## Also supports `-- --capture=<path>` for automated 1080p screenshot + frame-time sampling.
+## Live HUD showing FPS/Forward+ toggles, RunState objective pill & stars,
+## crosshair + hit-confirm tick, player health bar, red damage flash, and Lantern Rifle heat gauge.
+## Supports `-- --capture=<path>` for automated 1080p screenshot + frame-time sampling.
 
 @onready var world_env: WorldEnvironment = get_node("../WorldEnvironment")
-@onready var player: Node = get_node("../Player")
-@onready var prowler: Node = get_node("../Prowler")
-@onready var viewmodel_viewport: SubViewport = $"../ViewmodelLayer/SubViewportContainer/SubViewport"
-@onready var rifle: Node = viewmodel_viewport.get_node("ViewmodelCamera/LanternRifle")
 @onready var perf_panel: PanelContainer = $Panel
 @onready var status_label: Label = $Panel/Margin/StatusLabel
+
+var _player: Node
+var _rifle: Node
+var _viewmodel_viewport: SubViewport
 
 var _capture_path := ""
 var _capture_requested := false
@@ -35,31 +35,49 @@ func _ready() -> void:
 		if arg.begins_with("--capture="):
 			_capture_path = arg.substr("--capture=".length())
 
+	var players := get_tree().get_nodes_in_group("player")
+	if not players.is_empty():
+		_player = players[0]
+		_viewmodel_viewport = _player.get_node_or_null("ViewmodelLayer/SubViewportContainer/SubViewport")
+		if _viewmodel_viewport:
+			_rifle = _viewmodel_viewport.get_node_or_null("ViewmodelCamera/LanternRifle")
+
+	Settings.apply_to_environment(world_env, get_viewport(), _viewmodel_viewport)
+	Settings.settings_changed.connect(_on_settings_changed)
+
 	if not _capture_path.is_empty():
 		if DisplayServer.get_name() == "headless":
 			push_error("--capture requires a display and renderer.")
 			get_tree().quit(1)
 			return
-		player.begin_capture()
-		prowler.pose_for_capture()
+		if _player and _player.has_method("begin_capture"):
+			_player.begin_capture()
+		var enemies := get_tree().get_nodes_in_group("enemies")
+		if not enemies.is_empty() and enemies[0].has_method("pose_for_capture"):
+			enemies[0].pose_for_capture()
 
 	_build_combat_hud()
 	get_viewport().size_changed.connect(_layout_objective)
 	perf_panel.resized.connect(_layout_objective)
 	_layout_objective()
 
-	if player:
-		if player.has_signal("health_changed"):
-			player.health_changed.connect(_on_health_changed)
-		if player.has_signal("damage_taken"):
-			player.damage_taken.connect(_on_damage_taken)
-	if rifle and rifle.has_signal("fired"):
-		rifle.fired.connect(_on_rifle_fired)
-	if rifle and rifle.has_signal("heat_changed"):
-		rifle.heat_changed.connect(_on_heat_changed)
-	if prowler and prowler.has_signal("defeated"):
-		prowler.defeated.connect(_on_prowler_defeated)
+	if _player:
+		if _player.has_signal("health_changed"):
+			_player.health_changed.connect(_on_health_changed)
+		if _player.has_signal("damage_taken"):
+			_player.damage_taken.connect(_on_damage_taken)
+	if _rifle and _rifle.has_signal("fired"):
+		_rifle.fired.connect(_on_rifle_fired)
+	if _rifle and _rifle.has_signal("heat_changed"):
+		_rifle.heat_changed.connect(_on_heat_changed)
 
+	RunState.objective_changed.connect(_on_objective_changed)
+	_on_objective_changed(RunState.get_objective_text())
+	_update_hud_text()
+
+
+func _on_settings_changed() -> void:
+	Settings.apply_to_environment(world_env, get_viewport(), _viewmodel_viewport)
 	_update_hud_text()
 
 
@@ -74,8 +92,8 @@ func _build_combat_hud() -> void:
 	# Top-center objective pill
 	_objective_panel = PanelContainer.new()
 	_objective_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_objective_panel.offset_left = -220.0
-	_objective_panel.offset_right = 220.0
+	_objective_panel.offset_left = -260.0
+	_objective_panel.offset_right = 260.0
 	_objective_panel.offset_top = 18.0
 	_objective_panel.offset_bottom = 54.0
 	var obj_margin := MarginContainer.new()
@@ -85,7 +103,7 @@ func _build_combat_hud() -> void:
 	obj_margin.add_theme_constant_override("margin_bottom", 6)
 	_objective_label = Label.new()
 	_objective_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_objective_label.text = "Defeat the Prowler in the Central Hub"
+	_objective_label.text = RunState.get_objective_text()
 	obj_margin.add_child(_objective_label)
 	_objective_panel.add_child(obj_margin)
 	add_child(_objective_panel)
@@ -134,8 +152,8 @@ func _build_combat_hud() -> void:
 	_health_label = Label.new()
 	_health_label.text = "HEALTH  100 / 100"
 	_health_bar = ProgressBar.new()
-	_health_bar.max_value = 100.0
-	_health_bar.value = 100.0
+	_health_bar.max_value = Balance.PLAYER_MAX_HEALTH
+	_health_bar.value = Balance.PLAYER_MAX_HEALTH
 	_health_bar.show_percentage = false
 	_health_bar.custom_minimum_size = Vector2(220, 14)
 	hp_box.add_child(_health_label)
@@ -160,7 +178,7 @@ func _build_combat_hud() -> void:
 	_heat_label = Label.new()
 	_heat_label.text = "LANTERN RIFLE  READY"
 	_heat_bar = ProgressBar.new()
-	_heat_bar.max_value = 100.0
+	_heat_bar.max_value = Balance.RIFLE_MAX_HEAT
 	_heat_bar.value = 0.0
 	_heat_bar.show_percentage = false
 	_heat_bar.custom_minimum_size = Vector2(220, 14)
@@ -182,19 +200,20 @@ func _layout_objective() -> void:
 	)
 
 
+func _on_objective_changed(text: String) -> void:
+	if _objective_label:
+		_objective_label.text = text
+
+
 func _on_health_changed(hp: float, max_hp: float) -> void:
 	if _health_bar:
 		_health_bar.max_value = max_hp
 		_health_bar.value = hp
 	if _health_label:
 		_health_label.text = "HEALTH  %d / %d" % [int(round(hp)), int(round(max_hp))]
-	if hp <= 0.0 and _objective_label:
-		_objective_label.text = "You were defeated — Press R to retry"
-	elif hp >= max_hp and _objective_label:
-		_objective_label.text = "Defeat the Prowler in the Central Hub"
 
 
-func _on_damage_taken() -> void:
+func _on_damage_taken(_amount: float) -> void:
 	_damage_flash_alpha = 0.36
 
 
@@ -213,29 +232,21 @@ func _on_heat_changed(heat: float, max_heat: float, overheated: bool) -> void:
 		_heat_label.text = "LANTERN RIFLE  OVERHEATED" if overheated else "LANTERN RIFLE  READY"
 
 
-func _on_prowler_defeated() -> void:
-	if _objective_label:
-		_objective_label.text = "Hub cleared! Press R to respawn Prowler"
-
-
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
-	var env := world_env.environment
 	match event.keycode:
 		KEY_F1:
-			env.sdfgi_enabled = not env.sdfgi_enabled
+			Settings.sdfgi_enabled = not Settings.sdfgi_enabled
 		KEY_F2:
-			env.volumetric_fog_enabled = not env.volumetric_fog_enabled
+			Settings.volumetric_fog_enabled = not Settings.volumetric_fog_enabled
 		KEY_F3:
-			env.ssao_enabled = not env.ssao_enabled
+			Settings.ssao_enabled = not Settings.ssao_enabled
 		KEY_F4:
-			var vp := get_viewport()
-			vp.msaa_3d = Viewport.MSAA_DISABLED if vp.msaa_3d != Viewport.MSAA_DISABLED else Viewport.MSAA_4X
-			viewmodel_viewport.msaa_3d = vp.msaa_3d
+			Settings.msaa_4x = not Settings.msaa_4x
 		_:
 			return
-	_update_hud_text()
+	Settings.apply_and_save()
 
 
 func _process(delta: float) -> void:
@@ -261,8 +272,10 @@ func _process(delta: float) -> void:
 
 	if not _capture_path.is_empty() and _frame_count == WARMUP_FRAMES + MEASURE_FRAMES:
 		_capture_requested = true
-		rifle.fired.connect(_capture_rendered_shot, CONNECT_ONE_SHOT)
-		player.request_capture_shot()
+		if _rifle and _rifle.has_signal("fired"):
+			_rifle.fired.connect(_capture_rendered_shot, CONNECT_ONE_SHOT)
+		if _player and _player.has_method("request_capture_shot"):
+			_player.request_capture_shot()
 
 
 func _update_hud_text() -> void:
@@ -280,7 +293,7 @@ func _update_hud_text() -> void:
 	var adapter := RenderingServer.get_video_adapter_name()
 	status_label.text = (
 		"Lanternhold — Godot 4.7 Forward+ (Vulkan)\n"
-		+ "GPU: %s  |  %dx%d\n" % [adapter, vp.size.x, vp.size.y]
+		+ "GPU: %s  |  %dx%d  |  Stars: %d\n" % [adapter, vp.size.x, vp.size.y, RunState.stars]
 		+ "FPS: %d  |  Frame avg: %.2f ms\n" % [fps, avg_ms]
 		+ "[F1] SDFGI: %s   [F2] VolFog: %s   [F3] SSAO: %s   [F4] 4x MSAA: %s\n" % [
 			"ON" if env.sdfgi_enabled else "OFF",
@@ -288,7 +301,7 @@ func _update_hud_text() -> void:
 			"ON" if env.ssao_enabled else "OFF",
 			"ON" if msaa_on else "OFF",
 		]
-		+ "LMB/Space Fire · R Respawn · Esc Release Cursor"
+		+ "LMB/Space/RT Fire · R Reset · Esc Release Cursor"
 	)
 
 

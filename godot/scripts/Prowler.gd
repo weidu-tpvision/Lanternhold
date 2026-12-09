@@ -1,26 +1,18 @@
 extends CharacterBody3D
-## Hub Prowler enemy using Godot's built-in NavigationAgent3D (3D NavMesh)
-## and matching Lanternhold's balance.ts Prowler state machine and signals.
+## Reusable Prowler enemy using Godot's NavigationAgent3D (3D NavMesh),
+## 3D spatialized audio (SoundSynth.play_sfx_3d), Balance constants, and RunState integration.
 
 signal damaged(remaining_hp: float, max_hp: float)
-signal defeated
+signal defeated(enemy_id: String)
 signal melee_hit_player(damage: float)
 
 enum State { PATROL, CHASE, WINDUP, RECOVERY, DEFEATED }
 
-const MAX_HEALTH := 75.0
-const CHASE_SPEED := 4.5
-const PATROL_SPEED := 2.2
-const DETECT_RANGE := 13.0
-const ATTACK_RANGE := 2.15
-const ATTACK_REACH_MARGIN := 0.45
 const MELEE_CHECK_HEIGHT := 1.15
-const WINDUP_SECONDS := 0.8
-const RECOVERY_SECONDS := 0.7
-const DAMAGE := 15.0
-const DEFEAT_FLIP_SECONDS := 0.45
 
-const PATROL_POINTS := [
+@export var enemy_id := "hub-p1"
+@export var encounter_id := "hub"
+@export var patrol_points: Array[Vector3] = [
 	Vector3(0.0, 0.0, 0.5),
 	Vector3(-2.4, 0.0, -1.6),
 	Vector3(2.4, 0.0, -1.6),
@@ -30,9 +22,9 @@ const PATROL_POINTS := [
 @onready var col_shape: CollisionShape3D = $CollisionShape3D
 
 var state: State = State.PATROL
-var health := MAX_HEALTH
+var health: float = Balance.PROWLER_MAX_HEALTH
 
-var _spawn_pos := Vector3(0.0, 0.0, 0.5)
+var _spawn_pos := Vector3.ZERO
 var _patrol_idx := 0
 var _state_timer := 0.0
 var _hit_flash_timer := 0.0
@@ -45,13 +37,11 @@ var _arms_group: Node3D
 var _body_mat: StandardMaterial3D
 var _eye_mat: StandardMaterial3D
 var _player: CharacterBody3D
-var _sfx: Node
 
 
 func _ready() -> void:
+	add_to_group("enemies")
 	_spawn_pos = global_position
-	_player = get_node_or_null("../Player")
-	_sfx = get_node_or_null("../SoundSynth")
 	_build_mesh()
 
 
@@ -66,7 +56,7 @@ func respawn() -> void:
 	global_position = _spawn_pos
 	rotation = Vector3.ZERO
 	velocity = Vector3.ZERO
-	health = MAX_HEALTH
+	health = Balance.PROWLER_MAX_HEALTH
 	state = State.PATROL
 	_state_timer = 0.0
 	_hit_flash_timer = 0.0
@@ -90,7 +80,7 @@ func apply_damage(amount: float) -> void:
 	_body_mat.emission_enabled = true
 	_body_mat.emission = Color("#a86be0")
 	_body_mat.emission_energy_multiplier = 0.9
-	damaged.emit(health, MAX_HEALTH)
+	damaged.emit(health, Balance.PROWLER_MAX_HEALTH)
 
 	if state == State.PATROL:
 		state = State.CHASE
@@ -102,15 +92,23 @@ func apply_damage(amount: float) -> void:
 		_hit_flash_timer = 0.0
 		_body_mat.emission_enabled = false
 		col_shape.disabled = true
-		if _sfx and _sfx.has_method("play_sfx"):
-			_sfx.play_sfx("defeat")
-		defeated.emit()
+		SoundSynth.play_sfx_3d("defeat", global_position + Vector3.UP)
+		RunState.record_enemy_defeated(encounter_id, enemy_id, Balance.PROWLER_STARS)
+		defeated.emit(enemy_id)
+
+
+func _get_player() -> CharacterBody3D:
+	if _player == null or not is_instance_valid(_player):
+		var players := get_tree().get_nodes_in_group("player")
+		if not players.is_empty() and players[0] is CharacterBody3D:
+			_player = players[0]
+	return _player
 
 
 func _physics_process(delta: float) -> void:
 	if state == State.DEFEATED:
 		_defeat_timer += delta
-		var progress := clampf(_defeat_timer / DEFEAT_FLIP_SECONDS, 0.0, 1.0)
+		var progress := clampf(_defeat_timer / Balance.ENEMY_DEFEAT_FLIP_SECONDS, 0.0, 1.0)
 		_visual_root.rotation.x = progress * TAU
 		_visual_root.position.y = sin(progress * PI) * 0.85
 		var s := maxf(0.01, 1.0 - maxf(0.0, (progress - 0.65) / 0.35))
@@ -125,50 +123,52 @@ func _physics_process(delta: float) -> void:
 		_body_mat.emission_enabled = _hit_flash_timer > 0.0
 		_body_mat.emission_energy_multiplier = 0.9 * (_hit_flash_timer / 0.12)
 
-	if _player == null:
+	var player := _get_player()
+	if player == null:
 		return
 
-	var to_player := _player.global_position - global_position
+	var to_player := player.global_position - global_position
 	to_player.y = 0.0
 	var dist_to_player := to_player.length()
-	var player_alive: bool = not _player.has_method("is_alive") or bool(_player.call("is_alive"))
+	var player_alive: bool = not player.has_method("is_alive") or bool(player.call("is_alive"))
 
 	match state:
 		State.PATROL:
 			_arms_group.rotation_degrees.x = lerpf(_arms_group.rotation_degrees.x, sin(_anim_time * 4.5) * 18.0, minf(1.0, delta * 10.0))
-			if player_alive and dist_to_player <= DETECT_RANGE:
+			if player_alive and dist_to_player <= Balance.PROWLER_DETECT_RANGE:
 				state = State.CHASE
 				_path_timer = 0.0
-			else:
-				var pt: Vector3 = PATROL_POINTS[_patrol_idx]
+			elif not patrol_points.is_empty():
+				var pt: Vector3 = patrol_points[_patrol_idx % patrol_points.size()]
 				if Vector2(pt.x - global_position.x, pt.z - global_position.z).length() < 0.5:
-					_patrol_idx = (_patrol_idx + 1) % PATROL_POINTS.size()
-				_move_toward_target(pt, PATROL_SPEED, delta)
+					_patrol_idx = (_patrol_idx + 1) % patrol_points.size()
+				_move_toward_target(pt, Balance.PROWLER_PATROL_SPEED, delta)
 
 		State.CHASE:
 			_arms_group.rotation_degrees.x = lerpf(_arms_group.rotation_degrees.x, -40.0 + sin(_anim_time * 8.0) * 24.0, minf(1.0, delta * 12.0))
 			if not player_alive:
 				state = State.PATROL
-			elif dist_to_player <= ATTACK_RANGE and _has_clear_melee_path():
+			elif dist_to_player <= Balance.PROWLER_ATTACK_RANGE and _has_clear_melee_path(player):
 				state = State.WINDUP
-				_state_timer = WINDUP_SECONDS
+				_state_timer = Balance.PROWLER_WINDUP_SECONDS
 				velocity = Vector3.ZERO
-				if _sfx and _sfx.has_method("play_sfx"):
-					_sfx.play_sfx("windup")
+				SoundSynth.play_sfx_3d("windup", global_position + Vector3.UP)
 			else:
-				_move_toward_target(_player.global_position, CHASE_SPEED, delta)
+				_move_toward_target(player.global_position, Balance.PROWLER_CHASE_SPEED, delta)
 
 		State.WINDUP:
-			_face_position(_player.global_position, delta, 10.0)
+			_face_position(player.global_position, delta, 10.0)
 			_state_timer -= delta
-			var t := 1.0 - clampf(_state_timer / WINDUP_SECONDS, 0.0, 1.0)
+			var t := 1.0 - clampf(_state_timer / Balance.PROWLER_WINDUP_SECONDS, 0.0, 1.0)
 			_arms_group.rotation_degrees.x = lerpf(-35.0, -145.0, t)
 			_eye_mat.emission_energy_multiplier = 2.0 + t * 3.0
 			if _state_timer <= 0.0:
-				if player_alive and dist_to_player <= ATTACK_RANGE + ATTACK_REACH_MARGIN and _has_clear_melee_path():
-					melee_hit_player.emit(DAMAGE)
+				if player_alive and dist_to_player <= Balance.PROWLER_ATTACK_RANGE + Balance.PROWLER_ATTACK_REACH_MARGIN and _has_clear_melee_path(player):
+					melee_hit_player.emit(Balance.PROWLER_DAMAGE)
+					if player.has_method("take_damage"):
+						player.take_damage(Balance.PROWLER_DAMAGE)
 				state = State.RECOVERY
-				_state_timer = RECOVERY_SECONDS
+				_state_timer = Balance.PROWLER_RECOVERY_SECONDS
 				_eye_mat.emission_energy_multiplier = 2.0
 
 		State.RECOVERY:
@@ -184,13 +184,13 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 
-func _has_clear_melee_path() -> bool:
+func _has_clear_melee_path(player: CharacterBody3D) -> bool:
 	var chest_offset := Vector3.UP * MELEE_CHECK_HEIGHT
 	var query := PhysicsRayQueryParameters3D.create(
 		global_position + chest_offset,
-		_player.global_position + chest_offset,
+		player.global_position + chest_offset,
 		collision_mask,
-		[get_rid(), _player.get_rid()]
+		[get_rid(), player.get_rid()]
 	)
 	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
@@ -199,7 +199,7 @@ func _move_toward_target(target_pos: Vector3, speed: float, delta: float) -> voi
 	_path_timer -= delta
 	if _path_timer <= 0.0:
 		nav_agent.target_position = target_pos
-		_path_timer = 0.2
+		_path_timer = Balance.ENEMY_PATH_REFRESH_SECONDS
 
 	var next_pos := nav_agent.get_next_path_position()
 	var dir := next_pos - global_position

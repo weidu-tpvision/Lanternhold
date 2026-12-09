@@ -1,17 +1,17 @@
-# Lanternhold — Godot 4 Evaluation (Option A: Full Hub Vertical Slice)
+# Lanternhold — Godot 4 Edition
 
 This standalone Godot 4.7 project recreates the Hub combat slice with Vulkan **Forward+**, 3D physics, and baked 3D navigation. It lives alongside the [Three.js browser game](../README.md), which supports WebGL 2 and WebGPU.
 
 ## Open in the Godot 4 Editor
 
 ```powershell
-& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot-eval -e
+& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot -e
 ```
 
 Or run the playable Hub combat slice directly:
 
 ```powershell
-& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot-eval
+& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot.exe" --path godot
 ```
 
 ## Export Standalone Windows `.exe` (No Godot Install Needed)
@@ -19,8 +19,8 @@ Or run the playable Hub combat slice directly:
 With the Godot 4.7.2 export templates installed, build a single-file `builds/windows/Lanternhold.exe` (with `.pck` embedded):
 
 ```powershell
-New-Item -ItemType Directory -Force -Path godot-eval/builds/windows | Out-Null
-& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot_console.exe" --headless --path godot-eval --export-release "Windows Desktop" builds/windows/Lanternhold.exe
+New-Item -ItemType Directory -Force -Path godot/builds/windows | Out-Null
+& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot_console.exe" --headless --path godot --export-release "Windows Desktop" builds/windows/Lanternhold.exe
 ```
 
 ## Controls & Live Effect Toggles
@@ -52,7 +52,7 @@ New-Item -ItemType Directory -Force -Path godot-eval/builds/windows | Out-Null
 
 Captured via:
 ```powershell
-& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot_console.exe" --path godot-eval --resolution 1920x1080 -- --capture=C:/Users/wei.du/WorkAtTPVision/test/maze_runner/benchmark-results/godot4-hub-combat.png
+& "C:\Users\wei.du\AppData\Local\Microsoft\WinGet\Packages\GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe\godot_console.exe" --path godot --resolution 1920x1080 -- --capture=C:/Users/wei.du/WorkAtTPVision/test/maze_runner/benchmark-results/godot4-hub-combat.png
 ```
 
 - **Renderer:** Vulkan 1.4.348 Forward+ on Intel Arc 140T (16 GB)

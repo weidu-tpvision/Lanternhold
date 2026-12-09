@@ -1,0 +1,56 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/Player.gd" id="1_player"]
+[ext_resource type="PackedScene" path="res://scenes/LanternRifle.tscn" id="2_rifle"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.42
+height = 1.8
+
+[node name="Player" type="CharacterBody3D"]
+script = ExtResource("1_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+fov = 78.0
+near = 0.1
+far = 100.0
+
+[node name="ViewmodelLayer" type="CanvasLayer" parent="."]
+layer = 1
+
+[node name="SubViewportContainer" type="SubViewportContainer" parent="ViewmodelLayer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="ViewmodelLayer/SubViewportContainer"]
+own_world_3d = true
+transparent_bg = true
+handle_input_locally = false
+msaa_3d = 2
+size = Vector2i(1920, 1080)
+render_target_update_mode = 4
+
+[node name="ViewmodelCamera" type="Camera3D" parent="ViewmodelLayer/SubViewportContainer/SubViewport"]
+cull_mask = 2
+fov = 78.0
+near = 0.05
+far = 10.0
+
+[node name="ViewmodelLight" type="DirectionalLight3D" parent="ViewmodelLayer/SubViewportContainer/SubViewport/ViewmodelCamera"]
+transform = Transform3D(0.866025, -0.25, 0.433013, 0, 0.866025, 0.5, -0.5, -0.433013, 0.75, 0, 0, 0)
+layers = 2
+light_color = Color(1, 0.92, 0.76, 1)
+light_energy = 1.5
+light_cull_mask = 2
+
+[node name="LanternRifle" parent="ViewmodelLayer/SubViewportContainer/SubViewport/ViewmodelCamera" instance=ExtResource("2_rifle")]

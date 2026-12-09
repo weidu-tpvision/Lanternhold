@@ -4,7 +4,7 @@
 
 A single-player, real-time 3D first-person adventure built for the browser with **Three.js**, **TypeScript**, and **Vite**.
 
-The repository also includes a standalone Godot 4 version of the Hub combat slice. See the [Godot project README](./godot-eval/README.md) for editor, play, and Windows export instructions.
+The repository also includes a standalone Godot 4 version of Lanternhold. See the [Godot project README](./godot/README.md) for editor, play, and Windows export instructions.
 
 Sprint through a stylized storybook fortress maze, defeat the monsters guarding two magic seals (the Blue Cistern and the Amber Forge), rescue Princess Mara, and race through the illuminated escape passage to victory—all with lively movement, readable enemy telegraphs, and blood-free combat designed to be approachable for a 10-year-old audience.
 

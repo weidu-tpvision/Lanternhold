@@ -1,0 +1,181 @@
+extends CharacterBody3D
+## Modular first-person player controller with Keyboard + Mouse + Gamepad support,
+## embedded no-clip SubViewport Lantern Rifle, health/healing, and Settings integration.
+
+signal health_changed(hp: float, max_hp: float)
+signal damage_taken(amount: float)
+signal died
+signal interact_requested
+
+@onready var camera: Camera3D = $Camera3D
+@onready var viewmodel_viewport: SubViewport = $ViewmodelLayer/SubViewportContainer/SubViewport
+@onready var viewmodel_cam: Camera3D = $ViewmodelLayer/SubViewportContainer/SubViewport/ViewmodelCamera
+@onready var rifle: Node3D = $ViewmodelLayer/SubViewportContainer/SubViewport/ViewmodelCamera/LanternRifle
+
+var health: float = Balance.PLAYER_MAX_HEALTH
+
+var _pitch := 0.0
+var _capture_mode := false
+var _trigger_held := false
+var _spawn_pos := Vector3.ZERO
+var _spawn_yaw := 0.0
+
+
+func _ready() -> void:
+	add_to_group("player")
+	_spawn_pos = global_position
+	_spawn_yaw = rotation.y
+	# Exclude layer 2 from main world camera so the rifle only renders in the no-clip SubViewport
+	camera.cull_mask = 0xFFFFF & ~(1 << 1)
+
+	Settings.settings_changed.connect(_apply_settings)
+	_apply_settings()
+
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	health_changed.emit(health, Balance.PLAYER_MAX_HEALTH)
+
+
+func _apply_settings() -> void:
+	if camera:
+		camera.fov = Settings.fov
+	if viewmodel_cam:
+		viewmodel_cam.fov = Settings.fov
+
+
+func begin_capture() -> void:
+	_capture_mode = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	camera.rotation.x = deg_to_rad(-6.5)
+	set_physics_process(false)
+
+
+func request_capture_shot() -> void:
+	set_physics_process(true)
+
+
+func is_alive() -> bool:
+	return health > 0.0
+
+
+func take_damage(amount: float) -> void:
+	if health <= 0.0 or amount <= 0.0:
+		return
+	health = maxf(0.0, health - amount)
+	RunState.record_player_damage(amount)
+	health_changed.emit(health, Balance.PLAYER_MAX_HEALTH)
+	damage_taken.emit(amount)
+	SoundSynth.play_sfx("damage")
+	if health <= 0.0:
+		RunState.mark_lost()
+		died.emit()
+
+
+func heal(amount: float) -> bool:
+	if health <= 0.0 or health >= Balance.PLAYER_MAX_HEALTH or amount <= 0.0:
+		return false
+	health = minf(Balance.PLAYER_MAX_HEALTH, health + amount)
+	health_changed.emit(health, Balance.PLAYER_MAX_HEALTH)
+	SoundSynth.play_sfx("medkit")
+	return true
+
+
+func reset_to(pos: Vector3, yaw := 0.0) -> void:
+	health = Balance.PLAYER_MAX_HEALTH
+	global_position = pos
+	rotation = Vector3(0.0, yaw, 0.0)
+	_pitch = 0.0
+	camera.rotation.x = 0.0
+	velocity = Vector3.ZERO
+	health_changed.emit(health, Balance.PLAYER_MAX_HEALTH)
+	if rifle and rifle.has_method("reset_heat"):
+		rifle.reset_heat()
+
+
+func reset_fight() -> void:
+	reset_to(_spawn_pos, _spawn_yaw)
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if enemy.has_method("respawn"):
+			enemy.respawn()
+	RunState.reset_run(LevelData.get_encounter_enemy_ids())
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _capture_mode:
+		return
+
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var sens := Balance.PLAYER_BASE_MOUSE_SENSITIVITY * Settings.sensitivity
+		rotate_y(-event.relative.x * sens)
+		var max_pitch := deg_to_rad(Balance.PLAYER_MAX_PITCH_DEG)
+		_pitch = clampf(_pitch - event.relative.y * sens, -max_pitch, max_pitch)
+		camera.rotation.x = _pitch
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			_trigger_held = false
+		elif event.keycode == KEY_R:
+			reset_fight()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			else:
+				_trigger_held = true
+		else:
+			_trigger_held = false
+
+	if event.is_action_pressed("interact"):
+		interact_requested.emit()
+
+
+func _physics_process(delta: float) -> void:
+	if _capture_mode:
+		set_physics_process(false)
+		rifle.fire_capture_shot(camera, get_parent())
+		return
+
+	if health <= 0.0:
+		velocity = Vector3.ZERO
+		return
+
+	RunState.tick_run_timer(delta)
+
+	# Gamepad right-stick camera look (Godot-native controller support)
+	var look_x := Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)
+	var look_y := Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y)
+	if absf(look_x) > 0.16 or absf(look_y) > 0.16:
+		var gp_speed := Balance.PLAYER_BASE_GAMEPAD_LOOK_SPEED * Settings.sensitivity
+		if absf(look_x) > 0.16:
+			rotate_y(-look_x * gp_speed * delta)
+		if absf(look_y) > 0.16:
+			var max_pitch := deg_to_rad(Balance.PLAYER_MAX_PITCH_DEG)
+			_pitch = clampf(_pitch - look_y * gp_speed * delta, -max_pitch, max_pitch)
+			camera.rotation.x = _pitch
+
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var target_speed := Balance.PLAYER_SPRINT_SPEED if Input.is_action_pressed("sprint") else Balance.PLAYER_WALK_SPEED
+	var wish_dir := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y))
+	if wish_dir.length_squared() > 1.0:
+		wish_dir = wish_dir.normalized()
+
+	var horiz := Vector3(velocity.x, 0.0, velocity.z)
+	if wish_dir.length_squared() > 0.001:
+		horiz = horiz.move_toward(wish_dir * target_speed, Balance.PLAYER_ACCELERATION * delta)
+	else:
+		horiz = horiz.move_toward(Vector3.ZERO, Balance.PLAYER_DECELERATION * delta)
+
+	velocity.x = horiz.x
+	velocity.z = horiz.z
+
+	if not is_on_floor():
+		velocity.y -= 24.0 * delta
+	else:
+		velocity.y = 0.0
+
+	move_and_slide()
+
+	viewmodel_cam.fov = camera.fov
+	var fire_action := Input.is_action_pressed("fire") and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or not Input.get_connected_joypads().is_empty())
+	var fire_input := _trigger_held or fire_action
+	if rifle and rifle.has_method("step_weapon"):
+		rifle.step_weapon(delta, Vector2(velocity.x, velocity.z).length(), fire_input, camera, get_parent())

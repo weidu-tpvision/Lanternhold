@@ -1,19 +1,10 @@
 extends Node3D
 ## Lantern Rifle viewmodel, hitscan firing, and heat/overheat simulation
-## using the exact constants from src/config/balance.ts.
-## Rendered on visibility layer 2 inside a dedicated SubViewport so it never clips into walls.
+## using Balance constants. Rendered on visibility layer 2 inside Player's SubViewport.
 
 signal fired(hit_enemy: bool)
 signal heat_changed(heat: float, max_heat: float, overheated: bool)
 
-const DAMAGE := 25.0
-const FIRE_INTERVAL := 0.22
-const HEAT_PER_SHOT := 15.0
-const MAX_HEAT := 100.0
-const COOL_DELAY := 0.35
-const COOL_RATE := 45.0
-const OVERHEAT_LOCK := 1.4
-const MAX_RANGE := 65.0
 const REST_AIM_DISTANCE := 6.0
 const BARREL_END := Vector3(0.0, 0.0, -0.59)
 
@@ -53,33 +44,35 @@ func reset_heat() -> void:
 	_overheat_timer = 0.0
 	_recoil = 0.0
 	_muzzle_timer = 0.0
-	_muzzle_flash.hide()
-	heat_changed.emit(heat, MAX_HEAT, overheated)
+	if _muzzle_flash:
+		_muzzle_flash.hide()
+	heat_changed.emit(heat, Balance.RIFLE_MAX_HEAT, overheated)
 
 
-func step_weapon(delta: float, moving_speed: float, trigger_held: bool, cam: Camera3D, world_root: Node3D, sfx: Node) -> void:
+func step_weapon(delta: float, moving_speed: float, trigger_held: bool, cam: Camera3D, world_root: Node3D) -> void:
 	if _fire_cooldown > 0.0:
 		_fire_cooldown = maxf(0.0, _fire_cooldown - delta)
 
 	if overheated:
 		_overheat_timer -= delta
-		heat = maxf(0.0, heat - (MAX_HEAT / OVERHEAT_LOCK) * delta)
+		heat = maxf(0.0, heat - (Balance.RIFLE_MAX_HEAT / Balance.RIFLE_OVERHEAT_LOCK) * delta)
 		if _overheat_timer <= 0.0:
 			overheated = false
 			heat = 0.0
-		heat_changed.emit(heat, MAX_HEAT, overheated)
+		heat_changed.emit(heat, Balance.RIFLE_MAX_HEAT, overheated)
 	elif _cool_delay_timer > 0.0:
 		_cool_delay_timer = maxf(0.0, _cool_delay_timer - delta)
 	elif heat > 0.0:
-		heat = maxf(0.0, heat - COOL_RATE * delta)
-		heat_changed.emit(heat, MAX_HEAT, overheated)
+		heat = maxf(0.0, heat - Balance.RIFLE_COOL_RATE * delta)
+		heat_changed.emit(heat, Balance.RIFLE_MAX_HEAT, overheated)
 
 	# Visual recoil, walk bob, muzzle flash, and crystal glow
 	_recoil = lerpf(_recoil, 0.0, minf(1.0, delta * 14.0))
 	if moving_speed > 0.4:
 		_bob_time += delta * (10.5 if moving_speed > 7.0 else 7.5)
-	var bob_x := sin(_bob_time) * 0.008 * clampf(moving_speed / 6.0, 0.0, 1.0)
-	var bob_y := absf(cos(_bob_time)) * 0.009 * clampf(moving_speed / 6.0, 0.0, 1.0)
+	var bob_scale := 1.0 if Settings.motion_effects else 0.45
+	var bob_x := sin(_bob_time) * 0.008 * bob_scale * clampf(moving_speed / 6.0, 0.0, 1.0)
+	var bob_y := absf(cos(_bob_time)) * 0.009 * bob_scale * clampf(moving_speed / 6.0, 0.0, 1.0)
 	position = _base_pos + Vector3(bob_x, -bob_y + _recoil * 0.015, _recoil * 0.075)
 
 	if _muzzle_timer > 0.0:
@@ -90,48 +83,48 @@ func step_weapon(delta: float, moving_speed: float, trigger_held: bool, cam: Cam
 		rotation_degrees.x += _recoil * 5.5
 
 	if trigger_held and not overheated and _fire_cooldown <= 0.0:
-		_fire_shot(cam, world_root, sfx)
+		_fire_shot(cam, world_root)
 
 	if _crystal_mat:
-		var heat_ratio := heat / MAX_HEAT
+		var heat_ratio := heat / Balance.RIFLE_MAX_HEAT
 		_crystal_mat.emission = Color("#ffcf55").lerp(Color("#ff5233"), heat_ratio)
 		_crystal_mat.emission_energy_multiplier = 1.6 + heat_ratio * 2.4
 
 
-func fire_capture_shot(cam: Camera3D, world_root: Node3D, sfx: Node) -> void:
-	_fire_shot(cam, world_root, sfx, true)
+func fire_capture_shot(cam: Camera3D, world_root: Node3D) -> void:
+	_fire_shot(cam, world_root, true)
 
 
 func _aim_viewmodel(distance: float) -> void:
+	if viewmodel_camera == null:
+		return
 	look_at(viewmodel_camera.to_global(Vector3.FORWARD * distance), viewmodel_camera.global_basis.y)
 
 
-func _fire_shot(cam: Camera3D, world_root: Node3D, sfx: Node, hold_tracer := false) -> void:
-	_fire_cooldown = FIRE_INTERVAL
-	_cool_delay_timer = COOL_DELAY
+func _fire_shot(cam: Camera3D, world_root: Node3D, hold_tracer := false) -> void:
+	_fire_cooldown = Balance.RIFLE_FIRE_INTERVAL
+	_cool_delay_timer = Balance.RIFLE_COOL_DELAY
 	_recoil = 1.0
 	_muzzle_timer = 0.045
 	_muzzle_flash.visible = true
 
-	heat = minf(MAX_HEAT, heat + HEAT_PER_SHOT)
-	if heat >= MAX_HEAT:
+	heat = minf(Balance.RIFLE_MAX_HEAT, heat + Balance.RIFLE_HEAT_PER_SHOT)
+	if heat >= Balance.RIFLE_MAX_HEAT:
 		overheated = true
-		_overheat_timer = OVERHEAT_LOCK
-		if sfx and sfx.has_method("play_sfx"):
-			sfx.play_sfx("overheat")
-	elif sfx and sfx.has_method("play_sfx"):
-		sfx.play_sfx("fire")
-	heat_changed.emit(heat, MAX_HEAT, overheated)
+		_overheat_timer = Balance.RIFLE_OVERHEAT_LOCK
+		SoundSynth.play_sfx("overheat")
+	else:
+		SoundSynth.play_sfx("fire")
+	heat_changed.emit(heat, Balance.RIFLE_MAX_HEAT, overheated)
 
 	# Hitscan ray from camera center
 	var origin := cam.global_position
 	var forward := -cam.global_transform.basis.z
-	var target := origin + forward * MAX_RANGE
+	var target := origin + forward * Balance.RIFLE_MAX_RANGE
 
 	var query := PhysicsRayQueryParameters3D.create(origin, target)
 	query.collide_with_areas = true
 	query.collide_with_bodies = true
-	# Exclude the player CharacterBody3D (parent of Camera3D)
 	var player_body := cam.get_parent()
 	if player_body is CollisionObject3D:
 		query.exclude = [player_body.get_rid()]
@@ -144,10 +137,9 @@ func _fire_shot(cam: Camera3D, world_root: Node3D, sfx: Node, hold_tracer := fal
 		hit_point = hit["position"]
 		var collider: Object = hit["collider"]
 		if collider and collider.has_method("apply_damage"):
-			collider.apply_damage(DAMAGE)
+			collider.apply_damage(Balance.RIFLE_DAMAGE)
 			hit_enemy = true
-			if sfx and sfx.has_method("play_sfx"):
-				sfx.play_sfx("hit")
+			SoundSynth.play_sfx("hit")
 
 	# Keep the crosshair authoritative and angle the viewmodel barrel toward the impact.
 	var aim_distance := origin.distance_to(hit_point)
